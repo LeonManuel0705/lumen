@@ -103,6 +103,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Alt-C | Center the focused window |
 | Alt-Shift-C | Stack every window in a cascade from the top left |
 | Ctrl-Shift with an arrow | Resize the focused window by 40 pixels |
+| Alt-Enter | Stretch the focused window over the desktop above the dock |
 | Alt-R | Give the focused window its opening size back |
 | Alt-Shift-R | Give every window its opening size back |
 | Alt-H | Send the focused window back to where it opened |

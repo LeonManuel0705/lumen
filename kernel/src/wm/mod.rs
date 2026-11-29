@@ -23,6 +23,7 @@ const KEY_MOVE_STEP: f32 = 40.0;
 const KEY_MOVE_FINE_STEP: f32 = 8.0;
 const SNAP_MARGIN: f32 = 24.0;
 const GRIP_SIZE: f32 = 26.0;
+const FILL_BOTTOM: f32 = 120.0;
 const KEY_RESIZE_STEP: i32 = 40;
 
 pub struct Window {
@@ -431,6 +432,16 @@ impl WindowManager {
         let screen = self.screen;
         if let Some(win) = self.windows.iter_mut().rev().find(|w| w.is_present()) {
             win.reset_size(screen);
+        }
+    }
+
+    pub fn fill_focused(&mut self) {
+        let screen = self.screen;
+        if let Some(win) = self.windows.iter_mut().rev().find(|w| w.is_present()) {
+            win.relocate((SNAP_MARGIN, TOP_BAR_FLOOR), screen);
+            let content_w = (screen.0 - SNAP_MARGIN * 2.0) as i32 - CONTENT_INSET * 2;
+            let content_h = (screen.1 - TOP_BAR_FLOOR - FILL_BOTTOM) as i32 - TITLE_BAR - CONTENT_INSET;
+            win.resize_content(content_w, content_h, screen);
         }
     }
 
