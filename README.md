@@ -133,6 +133,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | S in Ball | Ease the ball into slow motion and back |
 | B | Turn the ball into a superball that barely loses energy, and back |
 | W | Let the ball slip through the side walls and come back on the other side |
+| A | Turn the cursor into a magnet that keeps pulling the ball toward it, and back |
 | U | Thicken the air so the ball moves as if underwater, and back |
 | P | Freeze the ball in mid-air and let it go again |
 | T | Hide the trail and bring it back |

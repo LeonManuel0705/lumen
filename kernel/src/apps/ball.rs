@@ -21,6 +21,7 @@ const QUAKE_LIFT: f32 = 380.0;
 const UNDERWATER_DRAG: f32 = 2.6;
 const LOB_LIFT: f32 = 820.0;
 const LOB_GAIN: f32 = 1.2;
+const MAGNET_PULL: f32 = 14.0;
 const JELLY_SQUASH: f32 = 26.0;
 const JELLY_PULSE: f32 = -5.0;
 
@@ -39,6 +40,7 @@ pub struct BallApp {
     superball: bool,
     wrap: bool,
     underwater: bool,
+    magnet: bool,
     moon: bool,
     weightless: bool,
     paused: bool,
@@ -66,6 +68,7 @@ impl BallApp {
             superball: false,
             wrap: false,
             underwater: false,
+            magnet: false,
             moon: false,
             weightless: false,
             paused: false,
@@ -112,6 +115,7 @@ impl BallApp {
         self.superball = false;
         self.wrap = false;
         self.underwater = false;
+        self.magnet = false;
         self.trail_hidden = false;
         self.tempo.set_target(1.0);
         self.paused = false;
@@ -297,6 +301,12 @@ impl App for BallApp {
             self.pulse.nudge(3.0);
         }
 
+        if input.keys.pressed(Key::Char('a')) {
+            self.magnet = !self.magnet;
+            self.squash.nudge(-6.0);
+            self.pulse.nudge(3.0);
+        }
+
         if input.keys.pressed(Key::Char('w')) {
             self.wrap = !self.wrap;
             self.pulse.nudge(3.0);
@@ -313,6 +323,10 @@ impl App for BallApp {
             let keep = (1.0 - UNDERWATER_DRAG * dt).max(0.0);
             self.vx *= keep;
             self.vy *= keep;
+        }
+        if self.magnet {
+            self.vx += (input.cursor.0 - self.x) * MAGNET_PULL * dt;
+            self.vy += (input.cursor.1 - self.y) * MAGNET_PULL * dt;
         }
         self.vy += self.gravity.current * dt;
         self.x += self.vx * dt;
