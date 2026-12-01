@@ -234,6 +234,13 @@ impl App for BallApp {
             self.pulse.nudge(-2.0);
         }
 
+        if input.keys.pressed(Key::Char('n')) {
+            let toward = if self.x < self.width * 0.5 { -1.0 } else { 1.0 };
+            self.vx = toward * MAX_SIDE_SPEED;
+            self.squash.nudge(-8.0);
+            self.pulse.nudge(-2.0);
+        }
+
         if input.keys.pressed(Key::Char('v')) {
             self.x = input.cursor.0.clamp(RADIUS, self.width - RADIUS);
             self.y = input.cursor.1.clamp(RADIUS, self.height - RADIUS);
