@@ -45,6 +45,7 @@ pub struct BallApp {
     weightless: bool,
     paused: bool,
     trail_hidden: bool,
+    shadow_hidden: bool,
     trail: [(f32, f32); TRAIL_LEN],
     trail_idx: usize,
 }
@@ -73,6 +74,7 @@ impl BallApp {
             weightless: false,
             paused: false,
             trail_hidden: false,
+            shadow_hidden: false,
             trail: [start; TRAIL_LEN],
             trail_idx: 0,
         }
@@ -117,6 +119,7 @@ impl BallApp {
         self.underwater = false;
         self.magnet = false;
         self.trail_hidden = false;
+        self.shadow_hidden = false;
         self.tempo.set_target(1.0);
         self.paused = false;
         self.gravity.set_target(GRAVITY);
@@ -165,6 +168,10 @@ impl App for BallApp {
 
         if input.keys.pressed(Key::Char('t')) {
             self.trail_hidden = !self.trail_hidden;
+        }
+
+        if input.keys.pressed(Key::Char('h')) {
+            self.shadow_hidden = !self.shadow_hidden;
         }
 
         if input.keys.pressed(Key::Char('p')) {
@@ -406,16 +413,18 @@ impl App for BallApp {
             }
         }
 
-        let above = (floor_y as f32 - self.y - RADIUS).max(0.0);
-        let shadow_t = (1.0 - (above / 260.0).min(1.0)).max(0.1);
-        shapes::fill_ellipse(
-            surface,
-            self.x as i32,
-            floor_y - 3,
-            (RADIUS * (0.6 + shadow_t * 0.7)) as i32,
-            ((RADIUS * 0.18 * (0.5 + shadow_t)) as i32).max(2),
-            Color::rgba(20, 50, 90, (80.0 * shadow_t) as u8),
-        );
+        if !self.shadow_hidden {
+            let above = (floor_y as f32 - self.y - RADIUS).max(0.0);
+            let shadow_t = (1.0 - (above / 260.0).min(1.0)).max(0.1);
+            shapes::fill_ellipse(
+                surface,
+                self.x as i32,
+                floor_y - 3,
+                (RADIUS * (0.6 + shadow_t * 0.7)) as i32,
+                ((RADIUS * 0.18 * (0.5 + shadow_t)) as i32).max(2),
+                Color::rgba(20, 50, 90, (80.0 * shadow_t) as u8),
+            );
+        }
 
         let stretch = self.squash.current.clamp(-18.0, 18.0) * 0.012;
         let pulse = self.pulse.current.clamp(0.7, 1.4);
