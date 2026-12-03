@@ -232,6 +232,7 @@ impl Scene {
             match event.key {
                 Key::Escape => self.windows.close_focused(),
                 Key::Char('l') if event.mods.ctrl => self.begin_lock(),
+                Key::Char('w') if event.mods.ctrl && event.mods.alt => self.windows.close_others(),
                 Key::Char('w') if event.mods.ctrl && event.mods.shift => self.windows.close_all(),
                 Key::Char('w') if event.mods.ctrl => self.windows.close_focused(),
                 Key::Char('m') if event.mods.ctrl && event.mods.alt => self.windows.restore_all(),

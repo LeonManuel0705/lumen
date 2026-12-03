@@ -349,6 +349,15 @@ impl WindowManager {
         }
     }
 
+    pub fn close_others(&mut self) {
+        let Some(keep) = self.focused_id() else { return };
+        self.windows.retain(|w| w.id == keep || !w.minimized);
+        for win in self.windows.iter_mut().filter(|w| w.id != keep && w.closing.is_none()) {
+            win.closing = win.minimizing.take().or(Some(Tween::new(CLOSE_SECONDS, 0.0)));
+            crate::serial_println!("[wm] window {} closing", win.id);
+        }
+    }
+
     pub fn minimize_focused(&mut self) {
         if let Some(win) = self.windows.iter_mut().rev().find(|w| w.is_present()) {
             if self.dragging.is_some_and(|(id, _, _)| id == win.id) {

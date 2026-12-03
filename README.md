@@ -94,6 +94,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Ctrl-L | Lock the screen again |
 | Escape, Ctrl-W | Close the focused window |
 | Ctrl-Shift-W | Close every window |
+| Ctrl-Alt-W | Close every window except the focused one |
 | Ctrl-M | Minimise the focused window |
 | Ctrl-Shift-M | Minimise every window |
 | Ctrl-Alt-M | Bring back every minimised window |
