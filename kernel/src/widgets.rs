@@ -72,6 +72,10 @@ impl RollingClock {
         self.set(self.day_seconds);
     }
 
+    pub fn shows_seconds(&self) -> bool {
+        self.show_seconds
+    }
+
     pub fn is_twelve_hour(&self) -> bool {
         self.twelve_hour
     }

@@ -6,7 +6,7 @@ the whole compositor runs on bare metal with no standard library underneath it.
 
 Lumen boots on `x86_64`, talks directly to the hardware, and draws its own interface into
 a linear framebuffer. There is no libc, no allocator from a crate registry doing the heavy
-lifting, and no graphics stack. Roughly 6,600 lines of `no_std` Rust sit between the
+lifting, and no graphics stack. Roughly 6,700 lines of `no_std` Rust sit between the
 bootloader handoff and the pixels.
 
 ## Why build this
@@ -114,6 +114,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | S in Uhr | Hide or show the seconds |
 | C in Uhr | Hide or show the caption under the clock |
 | P in Uhr | Stop or resume the beat that pulses once a second |
+| R in Uhr | Bring back the seconds, the 24 hour clock, the caption and the beat |
 | H in Uhr | Switch between the 24 and 12 hour clock |
 | Click in Ball | Throw the ball away from the cursor |
 | Space, Up | Make the ball jump |

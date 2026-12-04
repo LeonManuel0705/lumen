@@ -53,6 +53,16 @@ impl App for ClockApp {
     }
 
     fn update(&mut self, dt: f32, input: &AppInput<'_>) {
+        if input.keys.pressed(Key::Char('r')) {
+            if !self.clock.shows_seconds() {
+                self.clock.toggle_seconds();
+            }
+            if self.clock.is_twelve_hour() {
+                self.clock.toggle_twelve_hour();
+            }
+            self.caption_hidden = false;
+            self.beating = true;
+        }
         if input.keys.pressed(Key::Char('s')) {
             self.clock.toggle_seconds();
         }
