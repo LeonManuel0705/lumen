@@ -97,6 +97,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Ctrl-Alt-W | Close every window except the focused one |
 | Ctrl-M | Minimise the focused window |
 | Ctrl-Shift-M | Minimise every window |
+| Alt-Shift-M | Minimise every window except the focused one |
 | Ctrl-Alt-M | Bring back every minimised window |
 | Alt with an arrow | Move the focused window by 40 pixels |
 | Alt-Shift with an arrow | Move the focused window by 8 pixels |

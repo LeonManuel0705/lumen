@@ -378,6 +378,19 @@ impl WindowManager {
         }
     }
 
+    pub fn minimize_others(&mut self) {
+        let Some(keep) = self.focused_id() else { return };
+        if self.dragging.is_some_and(|(id, _, _)| id != keep) {
+            self.dragging = None;
+        }
+        if self.resizing.is_some_and(|(id, _, _)| id != keep) {
+            self.resizing = None;
+        }
+        for win in self.windows.iter_mut().filter(|w| w.id != keep && w.is_present()) {
+            win.begin_minimize();
+        }
+    }
+
     pub fn restore_all(&mut self) {
         for win in self.windows.iter_mut().filter(|w| w.closing.is_none() && (w.minimized || w.minimizing.is_some())) {
             win.restore();
