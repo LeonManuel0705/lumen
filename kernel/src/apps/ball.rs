@@ -43,6 +43,7 @@ pub struct BallApp {
     magnet: bool,
     moon: bool,
     weightless: bool,
+    inverted: bool,
     paused: bool,
     trail_hidden: bool,
     shadow_hidden: bool,
@@ -72,6 +73,7 @@ impl BallApp {
             magnet: false,
             moon: false,
             weightless: false,
+            inverted: false,
             paused: false,
             trail_hidden: false,
             shadow_hidden: false,
@@ -113,6 +115,7 @@ impl BallApp {
         self.vy = 0.0;
         self.moon = false;
         self.weightless = false;
+        self.inverted = false;
         self.slow = false;
         self.superball = false;
         self.wrap = false;
@@ -144,7 +147,7 @@ impl BallApp {
             (false, true) => MOON_GRAVITY,
             (false, false) => GRAVITY,
         };
-        self.gravity.set_target(target);
+        self.gravity.set_target(if self.inverted { -target } else { target });
     }
 }
 
@@ -326,6 +329,12 @@ impl App for BallApp {
             self.pulse.nudge(3.0);
         }
 
+        if input.keys.pressed(Key::Char('i')) {
+            self.inverted = !self.inverted;
+            self.retarget_gravity();
+            self.pulse.nudge(3.0);
+        }
+
         if input.keys.pressed(Key::Char('z')) {
             self.weightless = !self.weightless;
             self.retarget_gravity();
@@ -382,7 +391,13 @@ impl App for BallApp {
         }
         if self.y - RADIUS < 0.0 {
             self.y = RADIUS;
-            self.vy = self.vy.abs() * 0.7;
+            if self.inverted && self.vy.abs() < 60.0 {
+                self.vy = 460.0;
+                self.vx += crate::rng::sign() * 80.0;
+            } else {
+                let damping = if self.inverted { self.damping(FLOOR_DAMPING) } else { 0.7 };
+                self.vy = self.vy.abs() * damping;
+            }
             self.squash.nudge(-6.0);
         }
 

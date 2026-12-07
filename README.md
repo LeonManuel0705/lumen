@@ -135,6 +135,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | D | Drop the ball from the top of the window |
 | G | Swap earth gravity for moon gravity and back |
 | Z | Ease gravity away so the ball floats, and back |
+| I | Turn gravity upside down so the ball falls toward the ceiling, and back |
 | S in Ball | Ease the ball into slow motion and back |
 | B | Turn the ball into a superball that barely loses energy, and back |
 | W | Let the ball slip through the side walls and come back on the other side |
