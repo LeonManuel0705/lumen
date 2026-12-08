@@ -489,6 +489,16 @@ impl WindowManager {
         }
     }
 
+    pub fn swap_focused(&mut self) {
+        let screen = self.screen;
+        let mut present = self.windows.iter_mut().rev().filter(|w| w.is_present());
+        if let (Some(top), Some(below)) = (present.next(), present.next()) {
+            let top_spot = (top.x, top.y);
+            top.relocate((below.x, below.y), screen);
+            below.relocate(top_spot, screen);
+        }
+    }
+
     pub fn home_focused(&mut self) {
         self.relocate_focused(|win| win.home);
     }

@@ -241,6 +241,7 @@ impl Scene {
                 Key::Char('m') if event.mods.alt && event.mods.shift => self.windows.minimize_others(),
                 Key::Char('c') if event.mods.alt && event.mods.shift => self.windows.cascade_all(),
                 Key::Char('c') if event.mods.alt => self.windows.center_focused(),
+                Key::Char('x') if event.mods.alt => self.windows.swap_focused(),
                 Key::Char('h') if event.mods.alt && event.mods.shift => self.windows.home_all(),
                 Key::Char('h') if event.mods.alt => self.windows.home_focused(),
                 Key::Enter if event.mods.alt && event.mods.shift => self.windows.tile_all(),

@@ -103,6 +103,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Alt-Shift with an arrow | Move the focused window by 8 pixels |
 | Ctrl-Alt with an arrow | Send the focused window to that screen edge |
 | Alt-C | Center the focused window |
+| Alt-X | Swap the places of the focused window and the one beneath it |
 | Alt-Shift-C | Stack every window in a cascade from the top left |
 | Ctrl-Shift with an arrow | Resize the focused window by 40 pixels |
 | Alt-Shift-Enter | Tile every window side by side above the dock |
