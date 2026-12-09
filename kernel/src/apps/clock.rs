@@ -1,12 +1,16 @@
+use crate::anim::Spring;
 use crate::gfx::{font_data, Canvas, Rect, Surface};
 use crate::input::Key;
 use crate::widgets::{self, RollingClock};
 
 use super::{App, AppInput};
 
+const HOP_KICK: f32 = -420.0;
+
 pub struct ClockApp {
     clock: RollingClock,
     phase: f32,
+    hop: Spring,
     caption_hidden: bool,
     beating: bool,
     width: i32,
@@ -18,6 +22,7 @@ impl ClockApp {
         Self {
             clock: RollingClock::new(&font_data::FONT_CLOCK, true),
             phase: 0.0,
+            hop: Spring::new(0.0, 220.0, 12.0),
             caption_hidden: false,
             beating: true,
             width: width as i32,
@@ -75,6 +80,10 @@ impl App for ClockApp {
         if input.keys.pressed(Key::Char('p')) {
             self.beating = !self.beating;
         }
+        if input.clicked {
+            self.hop.nudge(HOP_KICK);
+        }
+        self.hop.step(dt);
         self.phase += dt;
         if self.phase >= 1.0 {
             self.phase -= 1.0;
@@ -86,7 +95,9 @@ impl App for ClockApp {
         let cx = surface.width() as i32 / 2;
         let baseline = surface.height() as i32 / 2 + self.clock.digit_height() / 2 - 8;
         let pulse = if self.beating { 4.0 * self.phase * (1.0 - self.phase) } else { 0.0 };
-        self.clock.draw(surface, cx, baseline, 1.0, pulse);
+        let reach = self.clock.digit_height() as f32 * 0.3;
+        let rise = self.hop.current.clamp(-reach, reach) as i32;
+        self.clock.draw(surface, cx, baseline + rise, 1.0, pulse);
         if self.caption_hidden {
             return;
         }

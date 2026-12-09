@@ -114,6 +114,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Alt-Shift-H | Send every window back to where it opened |
 | Tab, Shift-Tab | Walk the window stack forwards or backwards |
 | 1 to 6 | Launch, raise or bring back a dock app |
+| Click in Uhr | Make the digits hop and spring back |
 | S in Uhr | Hide or show the seconds |
 | C in Uhr | Hide or show the caption under the clock |
 | P in Uhr | Stop or resume the beat that pulses once a second |
