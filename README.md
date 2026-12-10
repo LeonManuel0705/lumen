@@ -128,6 +128,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | N | Send the ball flying into the nearest side wall |
 | M | Fling the ball toward the cursor, harder the further away it is |
 | V | Set the ball down at the cursor and let it fall from there |
+| E | Warp the ball to a random spot and let it fall from there |
 | J | Wobble the ball like jelly without moving it |
 | K | Kick the ball away from the cursor, harder the further away it is |
 | Q | Shake the ball with a random sideways kick and a lift |

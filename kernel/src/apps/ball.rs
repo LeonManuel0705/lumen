@@ -261,6 +261,18 @@ impl App for BallApp {
             self.pulse.nudge(2.0);
         }
 
+        if input.keys.pressed(Key::Char('e')) {
+            let span_x = (self.width - RADIUS * 2.0).max(0.0);
+            let span_y = (self.height - RADIUS * 2.0).max(0.0);
+            self.x = RADIUS + crate::rng::unit() * span_x;
+            self.y = RADIUS + crate::rng::unit() * span_y;
+            self.vx = 0.0;
+            self.vy = 0.0;
+            self.trail = [(self.x, self.y); TRAIL_LEN];
+            self.squash.nudge(-8.0);
+            self.pulse.nudge(4.0);
+        }
+
         if input.keys.pressed(Key::Char('j')) {
             self.squash.nudge(JELLY_SQUASH);
             self.pulse.nudge(JELLY_PULSE);

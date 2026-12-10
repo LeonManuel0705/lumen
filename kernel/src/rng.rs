@@ -11,6 +11,10 @@ pub fn next() -> u32 {
     x
 }
 
+pub fn unit() -> f32 {
+    (next() >> 8) as f32 / 16_777_216.0
+}
+
 pub fn sign() -> f32 {
     if next() & 1 == 0 {
         1.0
