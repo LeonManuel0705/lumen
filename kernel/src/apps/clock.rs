@@ -80,7 +80,7 @@ impl App for ClockApp {
         if input.keys.pressed(Key::Char('p')) {
             self.beating = !self.beating;
         }
-        if input.clicked {
+        if input.clicked || input.keys.pressed(Key::Space) {
             self.hop.nudge(HOP_KICK);
         }
         self.hop.step(dt);
