@@ -44,6 +44,7 @@ pub struct BallApp {
     moon: bool,
     weightless: bool,
     inverted: bool,
+    open_top: bool,
     paused: bool,
     trail_hidden: bool,
     shadow_hidden: bool,
@@ -74,6 +75,7 @@ impl BallApp {
             moon: false,
             weightless: false,
             inverted: false,
+            open_top: false,
             paused: false,
             trail_hidden: false,
             shadow_hidden: false,
@@ -116,6 +118,7 @@ impl BallApp {
         self.moon = false;
         self.weightless = false;
         self.inverted = false;
+        self.open_top = false;
         self.slow = false;
         self.superball = false;
         self.wrap = false;
@@ -341,6 +344,11 @@ impl App for BallApp {
             self.pulse.nudge(3.0);
         }
 
+        if input.keys.pressed(Key::Char('o')) {
+            self.open_top = !self.open_top;
+            self.pulse.nudge(3.0);
+        }
+
         if input.keys.pressed(Key::Char('i')) {
             self.inverted = !self.inverted;
             self.retarget_gravity();
@@ -401,7 +409,7 @@ impl App for BallApp {
             self.squash.nudge(-12.0);
             self.pulse.nudge(-4.0);
         }
-        if self.y - RADIUS < 0.0 {
+        if self.y - RADIUS < 0.0 && (!self.open_top || self.inverted) {
             self.y = RADIUS;
             if self.inverted && self.vy.abs() < 60.0 {
                 self.vy = 460.0;

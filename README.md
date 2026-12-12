@@ -141,6 +141,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | I | Turn gravity upside down so the ball falls toward the ceiling, and back |
 | S in Ball | Ease the ball into slow motion and back |
 | B | Turn the ball into a superball that barely loses energy, and back |
+| O | Open the ceiling so the ball can fly out of the top and fall back in, and back |
 | W | Let the ball slip through the side walls and come back on the other side |
 | A | Turn the cursor into a magnet that keeps pulling the ball toward it, and back |
 | U | Thicken the air so the ball moves as if underwater, and back |
