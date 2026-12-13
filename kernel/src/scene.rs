@@ -244,6 +244,7 @@ impl Scene {
                 Key::Char('x') if event.mods.alt => self.windows.swap_focused(),
                 Key::Char('h') if event.mods.alt && event.mods.shift => self.windows.home_all(),
                 Key::Char('h') if event.mods.alt => self.windows.home_focused(),
+                Key::Char('v') if event.mods.alt && event.mods.shift => self.windows.tile_rows(),
                 Key::Enter if event.mods.alt && event.mods.shift => self.windows.tile_all(),
                 Key::Enter if event.mods.alt => self.windows.fill_focused(),
                 Key::Char('r') if event.mods.alt && event.mods.shift => self.windows.reset_size_all(),

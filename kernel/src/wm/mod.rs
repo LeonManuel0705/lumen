@@ -482,6 +482,22 @@ impl WindowManager {
         }
     }
 
+    pub fn tile_rows(&mut self) {
+        let screen = self.screen;
+        let count = self.windows.iter().filter(|w| w.is_present()).count();
+        if count == 0 {
+            return;
+        }
+        let span = screen.1 - TOP_BAR_FLOOR - FILL_BOTTOM;
+        let slot = (span - SNAP_MARGIN * (count as f32 - 1.0)) / count as f32;
+        let content_w = (screen.0 - SNAP_MARGIN * 2.0) as i32 - CONTENT_INSET * 2;
+        let content_h = slot as i32 - TITLE_BAR - CONTENT_INSET;
+        for (step, win) in self.windows.iter_mut().filter(|w| w.is_present()).enumerate() {
+            win.relocate((SNAP_MARGIN, TOP_BAR_FLOOR + step as f32 * (slot + SNAP_MARGIN)), screen);
+            win.resize_content(content_w, content_h, screen);
+        }
+    }
+
     pub fn reset_size_all(&mut self) {
         let screen = self.screen;
         for win in self.windows.iter_mut().filter(|w| w.is_present()) {
