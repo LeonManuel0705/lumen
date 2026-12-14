@@ -7,6 +7,7 @@ use super::{App, AppInput};
 const TRAIL_LEN: usize = 22;
 const GRAVITY: f32 = 1800.0;
 const MOON_GRAVITY: f32 = 600.0;
+const HEAVY_FACTOR: f32 = 2.0;
 const RADIUS: f32 = 24.0;
 const WALL_DAMPING: f32 = 0.88;
 const FLOOR_DAMPING: f32 = 0.84;
@@ -44,6 +45,7 @@ pub struct BallApp {
     moon: bool,
     weightless: bool,
     inverted: bool,
+    heavy: bool,
     open_top: bool,
     paused: bool,
     trail_hidden: bool,
@@ -75,6 +77,7 @@ impl BallApp {
             moon: false,
             weightless: false,
             inverted: false,
+            heavy: false,
             open_top: false,
             paused: false,
             trail_hidden: false,
@@ -118,6 +121,7 @@ impl BallApp {
         self.moon = false;
         self.weightless = false;
         self.inverted = false;
+        self.heavy = false;
         self.open_top = false;
         self.slow = false;
         self.superball = false;
@@ -150,6 +154,7 @@ impl BallApp {
             (false, true) => MOON_GRAVITY,
             (false, false) => GRAVITY,
         };
+        let target = if self.heavy { target * HEAVY_FACTOR } else { target };
         self.gravity.set_target(if self.inverted { -target } else { target });
     }
 }
@@ -341,6 +346,13 @@ impl App for BallApp {
 
         if input.keys.pressed(Key::Char('w')) {
             self.wrap = !self.wrap;
+            self.pulse.nudge(3.0);
+        }
+
+        if input.keys.pressed(Key::Char('y')) {
+            self.heavy = !self.heavy;
+            self.retarget_gravity();
+            self.squash.nudge(8.0);
             self.pulse.nudge(3.0);
         }
 
