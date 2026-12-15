@@ -6,11 +6,14 @@ use crate::widgets::{self, RollingClock};
 use super::{App, AppInput};
 
 const HOP_KICK: f32 = -420.0;
+const DIMMED: f32 = 0.35;
 
 pub struct ClockApp {
     clock: RollingClock,
     phase: f32,
     hop: Spring,
+    dim: Spring,
+    dimmed: bool,
     caption_hidden: bool,
     beating: bool,
     width: i32,
@@ -23,6 +26,8 @@ impl ClockApp {
             clock: RollingClock::new(&font_data::FONT_CLOCK, true),
             phase: 0.0,
             hop: Spring::new(0.0, 220.0, 12.0),
+            dim: Spring::new(1.0, 90.0, 14.0),
+            dimmed: false,
             caption_hidden: false,
             beating: true,
             width: width as i32,
@@ -67,7 +72,13 @@ impl App for ClockApp {
             }
             self.caption_hidden = false;
             self.beating = true;
+            self.dimmed = false;
         }
+        if input.keys.pressed(Key::Char('d')) {
+            self.dimmed = !self.dimmed;
+        }
+        self.dim.set_target(if self.dimmed { DIMMED } else { 1.0 });
+        self.dim.step(dt);
         if input.keys.pressed(Key::Char('s')) {
             self.clock.toggle_seconds();
         }
@@ -97,7 +108,7 @@ impl App for ClockApp {
         let pulse = if self.beating { 4.0 * self.phase * (1.0 - self.phase) } else { 0.0 };
         let reach = self.clock.digit_height() as f32 * 0.3;
         let rise = self.hop.current.clamp(-reach, reach) as i32;
-        self.clock.draw(surface, cx, baseline + rise, 1.0, pulse);
+        self.clock.draw(surface, cx, baseline + rise, self.dim.current.clamp(0.0, 1.0), pulse);
         if self.caption_hidden {
             return;
         }
