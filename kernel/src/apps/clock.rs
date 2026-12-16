@@ -14,6 +14,8 @@ pub struct ClockApp {
     hop: Spring,
     dim: Spring,
     dimmed: bool,
+    frozen: bool,
+    latest: u32,
     caption_hidden: bool,
     beating: bool,
     width: i32,
@@ -28,6 +30,8 @@ impl ClockApp {
             hop: Spring::new(0.0, 220.0, 12.0),
             dim: Spring::new(1.0, 90.0, 14.0),
             dimmed: false,
+            frozen: false,
+            latest: 0,
             caption_hidden: false,
             beating: true,
             width: width as i32,
@@ -59,7 +63,10 @@ impl App for ClockApp {
     }
 
     fn set_clock(&mut self, day_seconds: u32) {
-        self.clock.set(day_seconds);
+        self.latest = day_seconds;
+        if !self.frozen {
+            self.clock.set(day_seconds);
+        }
     }
 
     fn update(&mut self, dt: f32, input: &AppInput<'_>) {
@@ -73,6 +80,16 @@ impl App for ClockApp {
             self.caption_hidden = false;
             self.beating = true;
             self.dimmed = false;
+            if self.frozen {
+                self.frozen = false;
+                self.clock.set(self.latest);
+            }
+        }
+        if input.keys.pressed(Key::Char('f')) {
+            self.frozen = !self.frozen;
+            if !self.frozen {
+                self.clock.set(self.latest);
+            }
         }
         if input.keys.pressed(Key::Char('d')) {
             self.dimmed = !self.dimmed;

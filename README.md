@@ -119,7 +119,8 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | S in Uhr | Hide or show the seconds |
 | C in Uhr | Hide or show the caption under the clock |
 | P in Uhr | Stop or resume the beat that pulses once a second |
-| R in Uhr | Bring back the seconds, the 24 hour clock, the caption, the beat and full brightness |
+| R in Uhr | Bring back the seconds, the 24 hour clock, the caption, the beat, full brightness and the running time |
+| F in Uhr | Freeze the displayed time and let it catch up again |
 | D in Uhr | Dim the digits and bring them back |
 | H in Uhr | Switch between the 24 and 12 hour clock |
 | Click in Ball | Throw the ball away from the cursor |
