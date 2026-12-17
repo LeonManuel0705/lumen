@@ -391,6 +391,14 @@ impl WindowManager {
         }
     }
 
+    pub fn toggle_desktop(&mut self) {
+        if self.windows.iter().any(|w| w.is_present()) {
+            self.minimize_all();
+        } else {
+            self.restore_all();
+        }
+    }
+
     pub fn restore_all(&mut self) {
         for win in self.windows.iter_mut().filter(|w| w.closing.is_none() && (w.minimized || w.minimizing.is_some())) {
             win.restore();

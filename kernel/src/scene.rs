@@ -239,6 +239,7 @@ impl Scene {
                 Key::Char('m') if event.mods.ctrl && event.mods.shift => self.windows.minimize_all(),
                 Key::Char('m') if event.mods.ctrl => self.windows.minimize_focused(),
                 Key::Char('m') if event.mods.alt && event.mods.shift => self.windows.minimize_others(),
+                Key::Char('d') if event.mods.alt => self.windows.toggle_desktop(),
                 Key::Char('c') if event.mods.alt && event.mods.shift => self.windows.cascade_all(),
                 Key::Char('c') if event.mods.alt => self.windows.center_focused(),
                 Key::Char('x') if event.mods.alt => self.windows.swap_focused(),

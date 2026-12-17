@@ -99,6 +99,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Ctrl-Shift-M | Minimise every window |
 | Alt-Shift-M | Minimise every window except the focused one |
 | Ctrl-Alt-M | Bring back every minimised window |
+| Alt-D | Show the bare desktop, press again to bring every window back |
 | Alt with an arrow | Move the focused window by 40 pixels |
 | Alt-Shift with an arrow | Move the focused window by 8 pixels |
 | Ctrl-Alt with an arrow | Send the focused window to that screen edge |
