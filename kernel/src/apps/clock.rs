@@ -108,6 +108,11 @@ impl App for ClockApp {
         if input.keys.pressed(Key::Char('p')) {
             self.beating = !self.beating;
         }
+        if input.keys.pressed(Key::Char('m')) {
+            let quiet = !self.caption_hidden || self.beating;
+            self.caption_hidden = quiet;
+            self.beating = !quiet;
+        }
         if input.clicked || input.keys.pressed(Key::Space) {
             self.hop.nudge(HOP_KICK);
         }
