@@ -7,11 +7,14 @@ use super::{App, AppInput};
 
 const HOP_KICK: f32 = -420.0;
 const DIMMED: f32 = 0.35;
+const SWAY_KICK: f32 = 420.0;
+const SWAY_REACH: f32 = 36.0;
 
 pub struct ClockApp {
     clock: RollingClock,
     phase: f32,
     hop: Spring,
+    sway: Spring,
     dim: Spring,
     dimmed: bool,
     frozen: bool,
@@ -28,6 +31,7 @@ impl ClockApp {
             clock: RollingClock::new(&font_data::FONT_CLOCK, true),
             phase: 0.0,
             hop: Spring::new(0.0, 220.0, 12.0),
+            sway: Spring::new(0.0, 150.0, 8.0),
             dim: Spring::new(1.0, 90.0, 14.0),
             dimmed: false,
             frozen: false,
@@ -48,7 +52,7 @@ impl App for ClockApp {
     fn painted(&self) -> Option<Rect> {
         let digit_h = self.clock.digit_height();
         let baseline = self.height / 2 + digit_h / 2 - 8;
-        let half = self.clock.width() / 2 + 8;
+        let half = self.clock.width() / 2 + 8 + SWAY_REACH as i32;
         Some(Rect::new(
             self.width / 2 - half,
             baseline - digit_h - digit_h,
@@ -116,6 +120,10 @@ impl App for ClockApp {
         if input.clicked || input.keys.pressed(Key::Space) {
             self.hop.nudge(HOP_KICK);
         }
+        if input.keys.pressed(Key::Char('w')) {
+            self.sway.nudge(crate::rng::sign() * SWAY_KICK);
+        }
+        self.sway.step(dt);
         self.hop.step(dt);
         self.phase += dt;
         if self.phase >= 1.0 {
@@ -125,7 +133,8 @@ impl App for ClockApp {
     }
 
     fn draw(&self, surface: &mut Surface) {
-        let cx = surface.width() as i32 / 2;
+        let sway = self.sway.current.clamp(-SWAY_REACH, SWAY_REACH) as i32;
+        let cx = surface.width() as i32 / 2 + sway;
         let baseline = surface.height() as i32 / 2 + self.clock.digit_height() / 2 - 8;
         let pulse = if self.beating { 4.0 * self.phase * (1.0 - self.phase) } else { 0.0 };
         let reach = self.clock.digit_height() as f32 * 0.3;
