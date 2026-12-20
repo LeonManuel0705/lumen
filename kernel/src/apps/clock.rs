@@ -9,6 +9,7 @@ const HOP_KICK: f32 = -420.0;
 const DIMMED: f32 = 0.35;
 const SWAY_KICK: f32 = 420.0;
 const SWAY_REACH: f32 = 36.0;
+const MINUTE_HOP: f32 = -220.0;
 
 pub struct ClockApp {
     clock: RollingClock,
@@ -67,6 +68,9 @@ impl App for ClockApp {
     }
 
     fn set_clock(&mut self, day_seconds: u32) {
+        if self.latest / 60 != day_seconds / 60 {
+            self.hop.nudge(MINUTE_HOP);
+        }
         self.latest = day_seconds;
         if !self.frozen {
             self.clock.set(day_seconds);
