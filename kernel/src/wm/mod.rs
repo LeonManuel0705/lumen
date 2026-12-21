@@ -476,32 +476,36 @@ impl WindowManager {
     }
 
     pub fn tile_all(&mut self) {
-        let screen = self.screen;
-        let count = self.windows.iter().filter(|w| w.is_present()).count();
-        if count == 0 {
-            return;
-        }
-        let slot = (screen.0 - SNAP_MARGIN * (count as f32 + 1.0)) / count as f32;
-        let content_w = slot as i32 - CONTENT_INSET * 2;
-        let content_h = (screen.1 - TOP_BAR_FLOOR - FILL_BOTTOM) as i32 - TITLE_BAR - CONTENT_INSET;
-        for (step, win) in self.windows.iter_mut().filter(|w| w.is_present()).enumerate() {
-            win.relocate((SNAP_MARGIN + step as f32 * (slot + SNAP_MARGIN), TOP_BAR_FLOOR), screen);
-            win.resize_content(content_w, content_h, screen);
-        }
+        self.tile(|count| count);
     }
 
     pub fn tile_rows(&mut self) {
+        self.tile(|_| 1);
+    }
+
+    pub fn tile_grid(&mut self) {
+        self.tile(|count| (1..=count).find(|cols| cols * cols >= count).unwrap_or(count));
+    }
+
+    fn tile(&mut self, columns: impl Fn(usize) -> usize) {
         let screen = self.screen;
         let count = self.windows.iter().filter(|w| w.is_present()).count();
         if count == 0 {
             return;
         }
+        let cols = columns(count);
+        let rows = count.div_ceil(cols);
         let span = screen.1 - TOP_BAR_FLOOR - FILL_BOTTOM;
-        let slot = (span - SNAP_MARGIN * (count as f32 - 1.0)) / count as f32;
-        let content_w = (screen.0 - SNAP_MARGIN * 2.0) as i32 - CONTENT_INSET * 2;
-        let content_h = slot as i32 - TITLE_BAR - CONTENT_INSET;
+        let slot_w = (screen.0 - SNAP_MARGIN * (cols as f32 + 1.0)) / cols as f32;
+        let slot_h = (span - SNAP_MARGIN * (rows as f32 - 1.0)) / rows as f32;
+        let content_w = slot_w as i32 - CONTENT_INSET * 2;
+        let content_h = slot_h as i32 - TITLE_BAR - CONTENT_INSET;
         for (step, win) in self.windows.iter_mut().filter(|w| w.is_present()).enumerate() {
-            win.relocate((SNAP_MARGIN, TOP_BAR_FLOOR + step as f32 * (slot + SNAP_MARGIN)), screen);
+            let (col, row) = ((step % cols) as f32, (step / cols) as f32);
+            win.relocate(
+                (SNAP_MARGIN + col * (slot_w + SNAP_MARGIN), TOP_BAR_FLOOR + row * (slot_h + SNAP_MARGIN)),
+                screen,
+            );
             win.resize_content(content_w, content_h, screen);
         }
     }
