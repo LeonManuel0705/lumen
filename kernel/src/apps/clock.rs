@@ -10,6 +10,8 @@ const DIMMED: f32 = 0.35;
 const SWAY_KICK: f32 = 420.0;
 const SWAY_REACH: f32 = 36.0;
 const MINUTE_HOP: f32 = -220.0;
+const SHAKE_KICK: f32 = 260.0;
+const SHAKE_LIFT: f32 = -200.0;
 
 pub struct ClockApp {
     clock: RollingClock,
@@ -126,6 +128,10 @@ impl App for ClockApp {
         }
         if input.keys.pressed(Key::Char('w')) {
             self.sway.nudge(crate::rng::sign() * SWAY_KICK);
+        }
+        if input.keys.pressed(Key::Char('q')) {
+            self.sway.nudge(crate::rng::sign() * SHAKE_KICK);
+            self.hop.nudge(SHAKE_LIFT);
         }
         self.sway.step(dt);
         self.hop.step(dt);

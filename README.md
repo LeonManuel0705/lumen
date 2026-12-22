@@ -126,6 +126,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | F in Uhr | Freeze the displayed time and let it catch up again |
 | D in Uhr | Dim the digits and bring them back |
 | W in Uhr | Sway the clock to one side on a spring, and back |
+| Q in Uhr | Shake the digits with a random sideways kick and a lift |
 | H in Uhr | Switch between the 24 and 12 hour clock |
 | Click in Ball | Throw the ball away from the cursor |
 | Space, Up | Make the ball jump |
