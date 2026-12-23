@@ -110,6 +110,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Alt-Shift-Enter | Tile every window side by side above the dock |
 | Alt-Shift-V | Stack every window top to bottom above the dock |
 | Alt-G | Arrange every window in a grid above the dock |
+| Alt-B | Pop the focused window up on a spring and let it settle |
 | Alt-Enter | Stretch the focused window over the desktop above the dock |
 | Alt-R | Give the focused window its opening size back |
 | Alt-Shift-R | Give every window its opening size back |

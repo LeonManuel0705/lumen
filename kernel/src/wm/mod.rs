@@ -25,6 +25,7 @@ const SNAP_MARGIN: f32 = 24.0;
 const GRIP_SIZE: f32 = 26.0;
 const FILL_BOTTOM: f32 = 120.0;
 const KEY_RESIZE_STEP: i32 = 40;
+const BOUNCE_KICK: f32 = 36.0;
 
 pub struct Window {
     id: u32,
@@ -507,6 +508,12 @@ impl WindowManager {
                 screen,
             );
             win.resize_content(content_w, content_h, screen);
+        }
+    }
+
+    pub fn bounce_focused(&mut self) {
+        if let Some(win) = self.windows.iter_mut().rev().find(|w| w.is_present()) {
+            win.lift.nudge(BOUNCE_KICK);
         }
     }
 
