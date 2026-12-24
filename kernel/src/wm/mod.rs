@@ -517,6 +517,12 @@ impl WindowManager {
         }
     }
 
+    pub fn bounce_all(&mut self) {
+        for win in self.windows.iter_mut().filter(|w| w.is_present()) {
+            win.lift.nudge(BOUNCE_KICK);
+        }
+    }
+
     pub fn reset_size_all(&mut self) {
         let screen = self.screen;
         for win in self.windows.iter_mut().filter(|w| w.is_present()) {
