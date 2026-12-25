@@ -523,6 +523,21 @@ impl WindowManager {
         }
     }
 
+    pub fn match_size_all(&mut self) {
+        let screen = self.screen;
+        if let Some((content_w, content_h)) = self
+            .windows
+            .iter()
+            .rev()
+            .find(|w| w.is_present())
+            .map(|w| (w.surface.width() as i32, w.surface.height() as i32))
+        {
+            for win in self.windows.iter_mut().filter(|w| w.is_present()) {
+                win.resize_content(content_w, content_h, screen);
+            }
+        }
+    }
+
     pub fn reset_size_all(&mut self) {
         let screen = self.screen;
         for win in self.windows.iter_mut().filter(|w| w.is_present()) {
