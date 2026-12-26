@@ -251,6 +251,7 @@ impl Scene {
                 Key::Char('b') if event.mods.alt && event.mods.shift => self.windows.bounce_all(),
                 Key::Char('b') if event.mods.alt => self.windows.bounce_focused(),
                 Key::Char('e') if event.mods.alt => self.windows.match_size_all(),
+                Key::Char('s') if event.mods.alt => self.windows.scatter_all(),
                 Key::Enter if event.mods.alt => self.windows.fill_focused(),
                 Key::Char('r') if event.mods.alt && event.mods.shift => self.windows.reset_size_all(),
                 Key::Char('r') if event.mods.alt => self.windows.reset_size_focused(),

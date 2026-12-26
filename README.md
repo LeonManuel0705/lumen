@@ -113,6 +113,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Alt-B | Pop the focused window up on a spring and let it settle |
 | Alt-Shift-B | Pop every window up on its spring and let them settle |
 | Alt-E | Give every window the content size of the focused one |
+| Alt-S | Scatter every window to a random spot on the desktop |
 | Alt-Enter | Stretch the focused window over the desktop above the dock |
 | Alt-R | Give the focused window its opening size back |
 | Alt-Shift-R | Give every window its opening size back |

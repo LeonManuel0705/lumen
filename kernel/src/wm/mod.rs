@@ -538,6 +538,15 @@ impl WindowManager {
         }
     }
 
+    pub fn scatter_all(&mut self) {
+        let (sw, sh) = self.screen;
+        for win in self.windows.iter_mut().filter(|w| w.is_present()) {
+            let x = SNAP_MARGIN + crate::rng::unit() * (sw - win.width as f32 - SNAP_MARGIN * 2.0).max(0.0);
+            let y = TOP_BAR_FLOOR + crate::rng::unit() * (sh - win.height as f32 - TOP_BAR_FLOOR - SNAP_MARGIN).max(0.0);
+            win.relocate((x, y), (sw, sh));
+        }
+    }
+
     pub fn reset_size_all(&mut self) {
         let screen = self.screen;
         for win in self.windows.iter_mut().filter(|w| w.is_present()) {
