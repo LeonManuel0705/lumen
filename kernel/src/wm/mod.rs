@@ -198,6 +198,7 @@ pub struct WindowManager {
     resizing: Option<(u32, f32, f32)>,
     next_id: u32,
     screen: (f32, f32),
+    layout_memory: Vec<(u32, (f32, f32), (i32, i32))>,
 }
 
 impl WindowManager {
@@ -208,6 +209,7 @@ impl WindowManager {
             resizing: None,
             next_id: 1,
             screen: (width, height),
+            layout_memory: Vec::new(),
         }
     }
 
@@ -421,6 +423,7 @@ impl WindowManager {
     }
 
     pub fn cascade_all(&mut self) {
+        self.remember_layout();
         let screen = self.screen;
         for (step, win) in self.windows.iter_mut().filter(|w| w.is_present()).enumerate() {
             let step = step as f32;
@@ -494,6 +497,7 @@ impl WindowManager {
         if count == 0 {
             return;
         }
+        self.remember_layout();
         let cols = columns(count);
         let rows = count.div_ceil(cols);
         let span = screen.1 - TOP_BAR_FLOOR - FILL_BOTTOM;
@@ -524,6 +528,7 @@ impl WindowManager {
     }
 
     pub fn match_size_all(&mut self) {
+        self.remember_layout();
         let screen = self.screen;
         if let Some((content_w, content_h)) = self
             .windows
@@ -539,12 +544,32 @@ impl WindowManager {
     }
 
     pub fn scatter_all(&mut self) {
+        self.remember_layout();
         let (sw, sh) = self.screen;
         for win in self.windows.iter_mut().filter(|w| w.is_present()) {
             let x = SNAP_MARGIN + crate::rng::unit() * (sw - win.width as f32 - SNAP_MARGIN * 2.0).max(0.0);
             let y = TOP_BAR_FLOOR + crate::rng::unit() * (sh - win.height as f32 - TOP_BAR_FLOOR - SNAP_MARGIN).max(0.0);
             win.relocate((x, y), (sw, sh));
         }
+    }
+
+    pub fn undo_layout(&mut self) {
+        let screen = self.screen;
+        for (id, (x, y), (content_w, content_h)) in core::mem::take(&mut self.layout_memory) {
+            if let Some(win) = self.windows.iter_mut().find(|w| w.id == id && w.is_present()) {
+                win.relocate((x, y), screen);
+                win.resize_content(content_w, content_h, screen);
+            }
+        }
+    }
+
+    fn remember_layout(&mut self) {
+        self.layout_memory = self
+            .windows
+            .iter()
+            .filter(|w| w.is_present())
+            .map(|w| (w.id, (w.x, w.y), (w.surface.width() as i32, w.surface.height() as i32)))
+            .collect();
     }
 
     pub fn reset_size_all(&mut self) {
