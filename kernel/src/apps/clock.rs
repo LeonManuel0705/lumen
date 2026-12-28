@@ -12,6 +12,7 @@ const SWAY_REACH: f32 = 36.0;
 const MINUTE_HOP: f32 = -220.0;
 const SHAKE_KICK: f32 = 260.0;
 const SHAKE_LIFT: f32 = -200.0;
+const TICK_HOP: f32 = -90.0;
 
 pub struct ClockApp {
     clock: RollingClock,
@@ -24,6 +25,7 @@ pub struct ClockApp {
     latest: u32,
     caption_hidden: bool,
     beating: bool,
+    ticking: bool,
     width: i32,
     height: i32,
 }
@@ -41,6 +43,7 @@ impl ClockApp {
             latest: 0,
             caption_hidden: false,
             beating: true,
+            ticking: false,
             width: width as i32,
             height: height as i32,
         }
@@ -72,6 +75,8 @@ impl App for ClockApp {
     fn set_clock(&mut self, day_seconds: u32) {
         if self.latest / 60 != day_seconds / 60 {
             self.hop.nudge(MINUTE_HOP);
+        } else if self.ticking && !self.frozen && self.latest != day_seconds {
+            self.hop.nudge(TICK_HOP);
         }
         self.latest = day_seconds;
         if !self.frozen {
@@ -117,6 +122,9 @@ impl App for ClockApp {
         }
         if input.keys.pressed(Key::Char('p')) {
             self.beating = !self.beating;
+        }
+        if input.keys.pressed(Key::Char('t')) {
+            self.ticking = !self.ticking;
         }
         if input.keys.pressed(Key::Char('m')) {
             let quiet = !self.caption_hidden || self.beating;
