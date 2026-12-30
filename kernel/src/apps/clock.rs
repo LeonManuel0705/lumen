@@ -126,6 +126,10 @@ impl App for ClockApp {
         if input.keys.pressed(Key::Char('t')) {
             self.ticking = !self.ticking;
         }
+        if input.keys.pressed(Key::Char('y')) {
+            self.sway.rest();
+            self.hop.rest();
+        }
         if input.keys.pressed(Key::Char('m')) {
             let quiet = !self.caption_hidden || self.beating;
             self.caption_hidden = quiet;

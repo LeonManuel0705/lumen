@@ -133,6 +133,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | W in Uhr | Sway the clock to one side on a spring, and back |
 | Q in Uhr | Shake the digits with a random sideways kick and a lift |
 | T in Uhr | Hop the digits on every new second, and back |
+| Y in Uhr | Stop the sway and the hop at once so the digits rest |
 | H in Uhr | Switch between the 24 and 12 hour clock |
 | Click in Ball | Throw the ball away from the cursor |
 | Space, Up | Make the ball jump |
