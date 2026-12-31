@@ -81,9 +81,9 @@ impl App for ClockApp {
 
     fn set_clock(&mut self, day_seconds: u32) {
         if self.latest / 60 != day_seconds / 60 {
-            self.hop.nudge(MINUTE_HOP);
+            self.hop.velocity = self.hop.velocity.min(MINUTE_HOP);
         } else if self.ticking && !self.frozen && self.latest != day_seconds {
-            self.hop.nudge(TICK_HOP);
+            self.hop.velocity = self.hop.velocity.min(TICK_HOP);
         }
         self.latest = day_seconds;
         if !self.frozen {

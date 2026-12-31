@@ -237,6 +237,7 @@ impl WindowManager {
 
     pub fn minimize_others(&mut self) {
         let Some(keep) = self.focused_id() else { return };
+        self.drop_drag();
         for (step, win) in self.windows.iter_mut().filter(|w| w.id != keep && w.is_present()).enumerate() {
             win.begin_minimize(step as f32 * GENIE_STAGGER);
         }
@@ -407,7 +408,7 @@ impl WindowManager {
             let input = AppInput {
                 cursor: (cursor.0 - ox, cursor.1 - oy),
                 clicked: pointer.clicked && pressing,
-                held: pressing,
+                held: pressing && (pointer.held || pointer.clicked),
                 hovering,
                 wheel: if hovering { pointer.wheel } else { 0 },
                 keys: if focused { keys } else { &KeyBatch::EMPTY },
@@ -421,7 +422,8 @@ impl WindowManager {
         self.windows.retain(|w| !w.is_gone());
     }
 
-    pub fn finish_genies(&mut self) {
+    pub fn settle(&mut self) {
+        self.ghost = Ghost::new();
         for win in self.windows.iter_mut() {
             win.finish_genie();
         }

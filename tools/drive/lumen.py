@@ -7,7 +7,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = os.path.join(ROOT, "target", "lumen", "lumen-bios.img")
-FAILURES = ("stale pixel", "PANIC", "FAULT")
+FAILURES = ("stale pixel", "PANIC", "FAULT", "DIVIDE ERROR", "INVALID OPCODE")
 MOUSE_REACH = 100
 
 
@@ -23,6 +23,7 @@ class Lumen:
     def __init__(self, shots=None):
         self.shots = shots
         self.cursor = None
+        self.trail = []
         self.room = tempfile.mkdtemp(prefix="lumen-", dir="/tmp")
         self.log_path = os.path.join(self.room, "serial.log")
         monitor = os.path.join(self.room, "monitor.sock")
@@ -147,6 +148,9 @@ class Lumen:
         self.command(f"screendump {path}")
         with open(path, "rb") as picture:
             return picture.read()
+
+    def is_running(self):
+        return self.qemu.poll() is None
 
     def is_moving(self):
         self.move(80, 600)

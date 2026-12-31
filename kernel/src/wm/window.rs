@@ -23,6 +23,7 @@ const TINT_REST: f32 = 92.0;
 const TINT_FOCUS: f32 = 20.0;
 const ARRIVAL_KICK: f32 = 16.0;
 const VIEW_MARGIN: f32 = 8.0;
+const FAINTEST: u8 = 4;
 const TINT_STEPS: f32 = 4.0;
 const DOT_REST: Color = Color::rgba(255, 255, 255, 150);
 const DOT_CLOSE: Color = Color::rgb(255, 120, 130);
@@ -195,6 +196,7 @@ impl Window {
             None => self.genie = Some(Genie::rise(delay)),
         }
         self.minimized = false;
+        self.retreat = None;
         self.moved = true;
         crate::serial_println!("[wm] window {} restored", self.id);
     }
@@ -350,7 +352,8 @@ impl Window {
 
     pub fn grow(&mut self, content: (i32, i32), screen: (f32, f32)) {
         self.before_snap = None;
-        self.fit(content, (screen.0 - self.x.max(0.0), screen.1 - self.y));
+        let room = (screen.0 - self.x.max(0.0), screen.1 - self.y);
+        self.fit(content, (room.0.max(self.width as f32), room.1.max(self.height as f32)));
         self.place(self.x, self.y, screen);
     }
 
@@ -460,7 +463,7 @@ impl Window {
         self.first_frame = false;
         let Some(ink) = ink else { return };
 
-        let (ox, oy) = self.content_origin();
+        let (x, y, _, _) = self.frame_rect();
         let changed = ink.union(&self.last_ink).intersect(&full);
         self.last_ink = ink;
 
@@ -471,11 +474,11 @@ impl Window {
         self.surface.set_clip(full);
         self.content_damage = self
             .content_damage
-            .union(&changed.translate(ox as i32, oy as i32));
+            .union(&changed.translate(x + CONTENT_INSET, y + TITLE_BAR));
     }
 
     pub fn stale_ink(&self) -> Option<(usize, usize)> {
-        if self.first_frame || self.genie.is_some() || !self.is_present() {
+        if self.first_frame || self.genie.is_some() || !self.is_present() || self.presentation().1 < FAINTEST {
             return None;
         }
         let mut fresh = Surface::new(self.surface.width(), self.surface.height());
@@ -491,7 +494,7 @@ impl Window {
 
     pub fn draw(&self, frame: &mut Frame) {
         let (_, opacity) = self.presentation();
-        if opacity < 4 {
+        if opacity < FAINTEST {
             return;
         }
         let (x, y, w, h) = self.frame_rect();

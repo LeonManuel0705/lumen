@@ -101,9 +101,11 @@ impl WindowManager {
     pub fn fill_focused(&mut self) {
         let screen = self.screen;
         let area = Zone::Full.area(screen);
+        self.drop_drag();
         if let Some(win) = self.focused_mut() {
             if win.fills(area) {
-                let earlier = win.before_snap.take().unwrap_or(win.opening());
+                let size = win.content_size();
+                let earlier = win.before_snap.take().filter(|w| w.content != size).unwrap_or(win.opening());
                 win.glide_onto(earlier, screen);
             } else {
                 win.before_snap = win.before_snap.or(Some(win.placement()));

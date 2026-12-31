@@ -131,6 +131,15 @@ def crowd(vm):
 
 
 def lock(vm):
+    vm.key("1", rest=0.8)
+    vm.key("alt-h", rest=0.8)
+    vm.move(400, 215)
+    vm.press()
+    vm.move(1, 300, steps=10)
+    time.sleep(0.6)
+    vm.key("ctrl-l", rest=1.4)
+    vm.release()
+    vm.unlock()
     vm.key("ctrl-l", rest=1.4)
     vm.shot("locked")
     vm.unlock()
@@ -139,21 +148,37 @@ def lock(vm):
 TOUR = [windows, throws, clock, ball, genie, colours, sketch, skies, weather, crowd, lock]
 
 
+EVIDENCE = {
+    genie: ("minimized", "restored", "closing"),
+    colours: ("opened",),
+    sketch: ("opened",),
+    skies: ("opened",),
+    weather: ("opened",),
+    crowd: ("opened", "minimized", "restored", "closing"),
+    lock: ("[shell] locking", "[shell] unlocking"),
+}
+
+
 def tour(vm):
     vm.unlock()
+    if "[wm] window 2 opened" not in vm.serial():
+        return "unlock: the desktop did not open its two windows"
     for stage in TOUR:
+        seen = len(vm.serial())
         stage(vm)
         if vm.failures():
             return stage.__name__
+        missing = [word for word in EVIDENCE.get(stage, ()) if word not in vm.serial()[seen:]]
+        if missing:
+            return f"{stage.__name__}: the kernel never reported {', '.join(missing)}"
     return None
 
 
 def monkey(vm, seed, seconds):
     dice = random.Random(seed)
-    trail = []
 
     def act(name, *args, **kwargs):
-        trail.append(f"{name} {' '.join(map(str, args))}")
+        vm.trail.append(f"{name} {' '.join(map(str, args))}")
         getattr(vm, name)(*args, **kwargs)
 
     def wander(**kwargs):
@@ -181,7 +206,6 @@ def monkey(vm, seed, seconds):
                 wander(steps=dice.choice([1, 4]), rest=0.02)
             act("release")
         time.sleep(dice.choice([0.0, 0.02, 0.08, 0.3]))
-    return "\n  ".join(trail[-14:]) if vm.failures() else None
 
 
 def run(name, play, shots):
@@ -189,14 +213,19 @@ def run(name, play, shots):
         vm.boot()
         if "self-test runs" not in vm.serial():
             print("note: this image was built without the compositor self-test")
-        where = play(vm)
+        try:
+            problem = play(vm)
+            if not problem and not vm.is_moving():
+                problem = "the picture stands still"
+        except OSError:
+            problem = "QEMU went away" if not vm.is_running() else "the QEMU monitor stopped answering"
         failures = vm.failures()
-        moving = not failures and vm.is_moving()
-    if moving:
+    if not problem and not failures:
         print(f"{name}: ok")
         return True
-    print(f"{name}: FAILED" + (f", last actions:\n  {where}" if where else ", the picture stands still"))
-    print("\n".join(failures[:4]))
+    print(f"{name}: FAILED")
+    for line in filter(None, [problem, *failures[:4], *vm.trail[-14:]]):
+        print(f"  {line}")
     return False
 
 
@@ -216,6 +245,7 @@ def main():
     fine = chosen.skip_tour or run("tour", tour, chosen.shots)
     if chosen.seconds > 0:
         seed = chosen.seed if chosen.seed is not None else random.randrange(1_000_000)
+        print(f"random input with seed {seed} for {chosen.seconds:g} seconds", flush=True)
         fine &= run(f"random input, seed {seed}", lambda vm: monkey(vm, seed, chosen.seconds), chosen.shots)
     sys.exit(0 if fine else 1)
 

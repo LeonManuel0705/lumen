@@ -18,6 +18,7 @@ enum ShellMode {
 }
 
 const MAX_RIPPLES: usize = 8;
+const LOCK_KEY: Key = Key::Char('l');
 const LOCK_SECONDS: f32 = 0.45;
 const TOP_BAR_LIFT: f32 = 22.0;
 const RIPPLE_LIFETIME: f32 = 0.95;
@@ -61,6 +62,7 @@ pub struct Scene {
     windows: WindowManager,
     dock: Dock,
     greeted: bool,
+    lock_key_down: bool,
     damage: Damage,
     last_cursor: (i32, i32),
     last_tint: Color,
@@ -99,6 +101,7 @@ impl Scene {
             windows: WindowManager::new(w, h, dock.tiles()),
             dock,
             greeted: false,
+            lock_key_down: false,
             damage: Damage::new(width as i32, height as i32),
             last_cursor: (mid_x as i32, mid_y as i32),
             last_tint: Color::LUMEN_ACCENT,
@@ -233,6 +236,7 @@ impl Scene {
         if self.mode != ShellMode::Desktop {
             return;
         }
+        crate::serial_println!("[shell] locking");
         self.mode = ShellMode::Locking;
         self.lock.restart();
         self.lock_entrance.restart();
@@ -242,6 +246,7 @@ impl Scene {
     }
 
     fn begin_unlock(&mut self) {
+        crate::serial_println!("[shell] unlocking");
         self.mode = ShellMode::Unlocking;
         self.unlock.restart();
         self.clock_entrance.restart();
@@ -289,13 +294,19 @@ impl Scene {
     fn handle_shortcuts(&mut self, keys: &KeyBatch) -> KeyBatch {
         let mut rest = KeyBatch::EMPTY;
         for event in keys.iter() {
+            if self.mode == ShellMode::Locking {
+                break;
+            }
             if !event.pressed {
                 rest.push(*event);
                 continue;
             }
             match event.key {
                 Key::Escape => self.windows.close_focused(),
-                Key::Char('l') if event.mods.ctrl => self.begin_lock(),
+                LOCK_KEY if event.mods.ctrl => {
+                    self.lock_key_down = true;
+                    self.begin_lock();
+                }
                 Key::Char('w') if event.mods.ctrl && event.mods.alt => self.windows.close_others(),
                 Key::Char('w') if event.mods.ctrl && event.mods.shift => self.windows.close_all(),
                 Key::Char('w') if event.mods.ctrl => self.windows.close_focused(),
@@ -362,6 +373,9 @@ impl Scene {
         self.cursor_y.step(dt);
         let dt = dt * theme::tempo();
 
+        if input.keys.iter().any(|e| !e.pressed && e.key == LOCK_KEY) {
+            self.lock_key_down = false;
+        }
         let click = input.buttons_just_pressed & 0x01 != 0 && self.mode != ShellMode::Locking;
         let held = input.buttons & 0x01 != 0;
         let cursor = (self.cursor_x.current, self.cursor_y.current);
@@ -370,7 +384,8 @@ impl Scene {
             if click {
                 self.spawn_ripple(cursor.0, cursor.1);
             }
-            if input.keys.iter().any(|e| e.pressed && !e.mods.ctrl) || click {
+            let still_locking = |key| self.lock_key_down && key == LOCK_KEY;
+            if input.keys.iter().any(|e| e.pressed && !still_locking(e.key)) || click {
                 self.begin_unlock();
             }
         } else {
@@ -382,7 +397,7 @@ impl Scene {
             self.dock.set_presence(self.chrome_t());
             let action = self.dock.update(dt, cursor, click, held, &state, interactive);
             let covered = self.chrome_hit(cursor.0, cursor.1) || self.dock.covers(cursor.0, cursor.1);
-            let taken = self.apply_dock(action) || self.chrome_hit(cursor.0, cursor.1);
+            let taken = self.apply_dock(action) || covered;
             let for_apps = if self.mode == ShellMode::Locking {
                 KeyBatch::EMPTY
             } else {
@@ -407,7 +422,8 @@ impl Scene {
             if self.lock.is_done() {
                 self.mode = ShellMode::Locked;
                 self.dock.vanish();
-                self.windows.finish_genies();
+                self.windows.settle();
+                self.damage.mark_all();
             }
         }
         if self.mode == ShellMode::Unlocking {
