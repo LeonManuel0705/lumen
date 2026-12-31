@@ -44,6 +44,11 @@ fn main() {
         .create_disk_image(&bios_image)
         .expect("failed to create disk image");
 
+    if std::env::var_os("LUMEN_BUILD_ONLY").is_some() {
+        println!("\x1b[35m[lumen]\x1b[0m wrote {}", bios_image.display());
+        return;
+    }
+
     println!("\x1b[35m[lumen]\x1b[0m booting in QEMU...");
     let display = std::env::var("LUMEN_DISPLAY").unwrap_or_else(|_| "default,show-cursor=on".into());
     let extra = std::env::var("LUMEN_QEMU_ARGS").unwrap_or_default();

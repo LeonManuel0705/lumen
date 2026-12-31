@@ -211,6 +211,19 @@ window comes back from its dock icon.
 | `LUMEN_DISPLAY` | QEMU display backend. Defaults to `default,show-cursor=on`. Set to `none` for headless runs. |
 | `LUMEN_QEMU_ARGS` | Extra QEMU arguments appended after the defaults, split on whitespace. |
 | `LUMEN_VERIFY` | Set at build time to switch on the compositor self-test. |
+| `LUMEN_BUILD_ONLY` | Build the kernel and the disk image, then stop before QEMU. |
+
+## Check it
+
+```bash
+python3 tools/drive/check.py
+```
+
+That builds Lumen with the compositor self-test, boots it without a display, and walks through
+every app, the window arrangements, the skies and the lock screen. Then it hammers random keys,
+clicks and throws at a second boot. It fails on a panic, a stale pixel or a picture that stands
+still, and prints the seed and the last actions so `--seed` can play the same input again.
+`--shots <folder>` keeps screenshots of the tour.
 
 ## Repository layout
 
@@ -233,6 +246,7 @@ window comes back from its dock icon.
 | `kernel/src/apps/` | The app trait and the built-in apps |
 | `runner/` | Host side tool that builds the disk image and starts QEMU |
 | `tools/fontgen/` | Host side font atlas generator that emits the embedded glyph data |
+| `tools/drive/` | Headless test driver that steers Lumen through the QEMU monitor |
 
 ## Toolchain
 
@@ -243,7 +257,7 @@ unpinned nightly breaks the build roughly once a month.
 ## Status
 
 What runs today: the kernel boots, sets up its own descriptor tables and interrupts, maps
-itself a 96 MiB heap, keeps the real date and time from the CMOS clock, and comes up in a
+itself a 160 MiB heap, keeps the real date and time from the CMOS clock, and comes up in a
 lock screen with a 96 pixel rolling clock and the German date. Space or a click plays a
 0.55 second unlock into the desktop, where a compositor puts app windows on screen over a
 frosted top bar and dock. Keyboard and mouse are decoded from the PS/2 controller.
@@ -263,7 +277,8 @@ is about six times less, while drawing twice as many frames.
 A missed damage region is invisible until somebody happens to look at the right pixel at
 the right moment, so the kernel can check its own work: built with `LUMEN_VERIFY=1` it
 redraws the whole scene into scratch space every six frames, compares, and reports the first
-disagreeing pixel over the serial port.
+disagreeing pixel over the serial port. It does the same to every app window, because a pixel
+an app forgot inside its own surface looks right to the compositor.
 
 Window glass reads its frosted backdrop from the wallpaper rather than from whatever is
 actually behind the window, which is invisible until windows overlap.

@@ -1,0 +1,224 @@
+import argparse
+import math
+import os
+import random
+import sys
+import time
+
+from lumen import Lumen, build
+
+APPS = ["1", "2", "3", "4", "5", "6"]
+ARROWS = ["left", "right", "up", "down"]
+CHORDS = (
+    [f"{mods}-{arrow}" for mods in ("alt", "alt-shift", "ctrl-alt", "ctrl-shift") for arrow in ARROWS]
+    + [f"alt-{key}" for key in ("b", "c", "d", "e", "g", "h", "r", "s", "u", "x", "ret")]
+    + [f"alt-shift-{key}" for key in ("b", "c", "h", "m", "r", "v", "ret")]
+    + ["ctrl-w", "ctrl-m", "ctrl-shift-m", "ctrl-alt-m", "ctrl-alt-w", "ctrl-shift-w", "ctrl-l", "tab", "shift-tab", "esc"]
+)
+LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", *ARROWS]
+KEYS = APPS * 3 + LETTERS + CHORDS
+
+
+def windows(vm):
+    for chord in ("alt-g", "alt-u", "alt-s", "alt-ret", "alt-ret", "alt-shift-c", "alt-u"):
+        vm.key(chord, rest=0.7)
+    vm.shot("arranged")
+
+
+def throws(vm):
+    vm.key("alt-shift-h", rest=0.8)
+    vm.move(400, 215)
+    vm.press()
+    vm.move(1, 300, steps=14)
+    vm.shot("ghost")
+    vm.release(rest=0.8)
+    vm.shot("snapped")
+    vm.move(300, 105)
+    vm.press()
+    vm.move(620, 240, steps=10)
+    vm.release(rest=0.5)
+    vm.press()
+    vm.move(420, 330, steps=5, rest=0.0)
+    vm.release(rest=0.8)
+
+
+def genie(vm):
+    vm.key("ctrl-m", rest=0.25)
+    vm.shot("pouring")
+    vm.key("alt-d", rest=0.3)
+    vm.key("alt-d", rest=1.0)
+    vm.key("ctrl-m", rest=0.8)
+    vm.key("ctrl-alt-m", rest=1.0)
+    vm.key("ctrl-shift-w", rest=0.8)
+
+
+def clock(vm):
+    vm.key("2", rest=0.8)
+    for key in "hcchmrswqtygdfdf":
+        vm.key(key, rest=0.25)
+    vm.key("r", rest=0.6)
+    vm.shot("clock")
+
+
+def ball(vm):
+    vm.key("1", rest=0.8)
+    for key in "sbowaupthgyzilnmvejkqxcfdr":
+        vm.key(key, rest=0.12)
+    vm.shot("ball")
+
+
+def colours(vm):
+    vm.key("3", rest=1.0)
+    vm.move(480, 310)
+    vm.press()
+    vm.move(620, 290, steps=8)
+    vm.release()
+    for clicks in (-1, -1, 1, 1, 1):
+        vm.wheel(clicks, rest=0.05)
+    vm.key("spc", rest=0.8)
+    vm.shot("colours")
+
+
+def sketch(vm):
+    vm.key("4", rest=1.0)
+    vm.move(470, 330)
+    vm.press()
+    for step in range(1, 25):
+        vm.move(470 + step * 16, int(330 + 50 * math.sin(step / 2)), rest=0.016)
+    vm.release()
+    vm.key("right")
+    vm.wheel(3, rest=0.3)
+    vm.shot("sketch")
+    vm.key("right", rest=0.2)
+    vm.key("right", rest=0.2)
+    vm.key("alt-ret", rest=0.8)
+    vm.key("alt-ret", rest=0.8)
+    vm.key("z", rest=0.5)
+    vm.key("z", rest=0.2)
+    vm.key("c", rest=0.8)
+    vm.key("3", rest=0.6)
+    vm.key("spc", rest=0.6)
+
+
+def skies(vm):
+    vm.key("5", rest=0.8)
+    for sky in ("morning", "day", "evening", "night"):
+        vm.key("right", rest=2.2)
+        vm.shot(sky)
+
+
+def weather(vm):
+    vm.key("6", rest=1.5)
+    vm.move(620, 330)
+    for kind in ("rain", "snow", "storm"):
+        vm.key("spc", rest=2.0)
+        vm.click(rest=0.05)
+        vm.shot(kind)
+
+
+def crowd(vm):
+    vm.move(640, 40)
+    for app in ("1", "2", "3", "4", "6", "5"):
+        vm.key(app, rest=0.5)
+        vm.key("alt-ret", rest=0.4)
+        for _ in range(3):
+            vm.key("ctrl-shift-down", rest=0.1)
+    vm.key("right", rest=0.5)
+    vm.key("right", rest=0.5)
+    vm.key("alt-d", rest=2.0)
+    vm.key("alt-d", rest=1.5)
+    vm.key("ctrl-shift-w", rest=0.8)
+
+
+def lock(vm):
+    vm.key("ctrl-l", rest=1.4)
+    vm.shot("locked")
+    vm.unlock()
+
+
+TOUR = [windows, throws, clock, ball, genie, colours, sketch, skies, weather, crowd, lock]
+
+
+def tour(vm):
+    vm.unlock()
+    for stage in TOUR:
+        stage(vm)
+        if vm.failures():
+            return stage.__name__
+    return None
+
+
+def monkey(vm, seed, seconds):
+    dice = random.Random(seed)
+    trail = []
+
+    def act(name, *args, **kwargs):
+        trail.append(f"{name} {' '.join(map(str, args))}")
+        getattr(vm, name)(*args, **kwargs)
+
+    def wander(**kwargs):
+        act("move", dice.randrange(-60, 1340), dice.randrange(-40, 760), **kwargs)
+
+    vm.unlock()
+    end = time.time() + seconds
+    while time.time() < end and not vm.failures():
+        roll = dice.random()
+        if roll < 0.12:
+            act("key", dice.choice(APPS))
+            for _ in range(5):
+                act("key", dice.choice(LETTERS), rest=0.05)
+        elif roll < 0.6:
+            act("key", dice.choice(KEYS))
+        elif roll < 0.7:
+            act("wheel", dice.choice([-3, -1, 1, 3]))
+        elif roll < 0.82:
+            wander(rest=0.05)
+            act("click")
+        else:
+            wander(rest=0.05)
+            act("press")
+            for _ in range(dice.randrange(1, 4)):
+                wander(steps=dice.choice([1, 4]), rest=0.02)
+            act("release")
+        time.sleep(dice.choice([0.0, 0.02, 0.08, 0.3]))
+    return "\n  ".join(trail[-14:]) if vm.failures() else None
+
+
+def run(name, play, shots):
+    with Lumen(shots) as vm:
+        vm.boot()
+        if "self-test runs" not in vm.serial():
+            print("note: this image was built without the compositor self-test")
+        where = play(vm)
+        failures = vm.failures()
+        moving = not failures and vm.is_moving()
+    if moving:
+        print(f"{name}: ok")
+        return True
+    print(f"{name}: FAILED" + (f", last actions:\n  {where}" if where else ", the picture stands still"))
+    print("\n".join(failures[:4]))
+    return False
+
+
+def main():
+    options = argparse.ArgumentParser(description="Drive Lumen headless and look for stale pixels and panics")
+    options.add_argument("--no-build", action="store_true", help="use the disk image from the last build")
+    options.add_argument("--skip-tour", action="store_true", help="only run the random input")
+    options.add_argument("--seed", type=int, default=None, help="repeat a random run")
+    options.add_argument("--seconds", type=float, default=30, help="length of the random run, 0 to skip it")
+    options.add_argument("--shots", help="keep the screenshots in this folder")
+    chosen = options.parse_args()
+
+    if chosen.shots:
+        os.makedirs(chosen.shots, exist_ok=True)
+    if not chosen.no_build:
+        build()
+    fine = chosen.skip_tour or run("tour", tour, chosen.shots)
+    if chosen.seconds > 0:
+        seed = chosen.seed if chosen.seed is not None else random.randrange(1_000_000)
+        fine &= run(f"random input, seed {seed}", lambda vm: monkey(vm, seed, chosen.seconds), chosen.shots)
+    sys.exit(0 if fine else 1)
+
+
+if __name__ == "__main__":
+    main()
