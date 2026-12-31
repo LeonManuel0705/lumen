@@ -43,8 +43,11 @@ impl Spring {
         self.velocity = 0.0;
     }
 
-    #[allow(dead_code)]
+    pub fn is_resting(&self) -> bool {
+        self.current == self.target && self.velocity == 0.0
+    }
+
     pub fn is_settled(&self, epsilon: f32) -> bool {
-        (self.current - self.target).abs() < epsilon && self.velocity.abs() < epsilon
+        (self.current - self.target).abs() < epsilon && self.velocity.abs() < epsilon * 10.0
     }
 }

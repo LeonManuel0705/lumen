@@ -8,6 +8,7 @@ use crate::gfx::{shapes, Canvas, Color, Damage, Framebuffer, Rect};
 
 const GLASS_RADIUS: usize = 16;
 const GLASS_PASSES: usize = 2;
+const GLASS_ALPHAS: [u8; 7] = [92, 97, 102, 107, 112, 130, 150];
 
 struct Display {
     front: *mut u8,
@@ -16,34 +17,27 @@ struct Display {
     background: Vec<u8>,
     blurred: Vec<u8>,
     check: Vec<u8>,
+    planes: Vec<GlassPlane>,
 }
 
 unsafe impl Send for Display {}
 
 static DISPLAY: Mutex<Option<Display>> = Mutex::new(None);
 
-pub struct GlassCache {
-    rect: Rect,
+struct GlassPlane {
     tint: Color,
     pixels: Vec<u8>,
-}
-
-impl GlassCache {
-    pub const fn new() -> Self {
-        Self {
-            rect: Rect::EMPTY,
-            tint: Color::TRANSPARENT,
-            pixels: Vec::new(),
-        }
-    }
 }
 
 pub struct Frame<'a> {
     target: Framebuffer<'a>,
     blurred: Framebuffer<'a>,
+    planes: &'a [GlassPlane],
+    stride: usize,
 }
 
 impl Frame<'_> {
+    #[allow(clippy::too_many_arguments)]
     pub fn glass_fill(
         &mut self,
         x: i32,
@@ -70,8 +64,10 @@ impl Frame<'_> {
             return;
         }
 
-        let lut = TintTable::new(tint, self.target.format());
-        let faded = (opacity < 255).then(|| lut.faded(opacity));
+        let planes = self.planes;
+        let plane = planes.iter().find(|p| opacity == 255 && p.tint == tint);
+        let lut = plane.is_none().then(|| TintTable::new(tint, self.target.format()));
+        let faded = lut.as_ref().filter(|_| opacity < 255).map(|lut| lut.faded(opacity));
         let bpp = self.target.bytes_per_pixel();
 
         for py in y0..y1 {
@@ -87,90 +83,23 @@ impl Frame<'_> {
                 self.glass_pixel(px, py, x, y, w, h, r, tint, opacity);
             }
             if run_end > run_start {
-                let src = self.blurred.row(py as usize);
-                let dst = self.target.row_mut(py as usize);
                 let from = run_start as usize * bpp;
                 let to = run_end as usize * bpp;
-                match &faded {
-                    None => lut.apply(&src[from..to], &mut dst[from..to], bpp),
-                    Some(f) => f.apply(&src[from..to], &mut dst[from..to], bpp),
+                let dst = &mut self.target.row_mut(py as usize)[from..to];
+                if let Some(plane) = plane {
+                    let row = py as usize * self.stride;
+                    dst.copy_from_slice(&plane.pixels[row + from..row + to]);
+                } else {
+                    let src = &self.blurred.row(py as usize)[from..to];
+                    match (&faded, &lut) {
+                        (Some(faded), _) => faded.apply(src, dst, bpp),
+                        (None, Some(lut)) => lut.apply(src, dst, bpp),
+                        (None, None) => {}
+                    }
                 }
             }
             for px in run_end.max(run_start)..x1 {
                 self.glass_pixel(px, py, x, y, w, h, r, tint, opacity);
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn glass_fill_cached(
-        &mut self,
-        cache: &mut GlassCache,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        r: i32,
-        tint: Color,
-        opacity: u8,
-    ) {
-        if opacity < 255 {
-            return self.glass_fill(x, y, w, h, r, tint, opacity);
-        }
-        if w <= 0 || h <= 0 {
-            return;
-        }
-        let r = r.max(0).min(w / 2).min(h / 2);
-        let screen = Rect::new(0, 0, self.target.width() as i32, self.target.height() as i32);
-        let rect = Rect::from_size(x, y, w, h).intersect(&screen);
-        if rect.is_empty() {
-            return;
-        }
-        let bpp = self.target.bytes_per_pixel();
-        let rw = (rect.x1 - rect.x0) as usize;
-        let rh = (rect.y1 - rect.y0) as usize;
-
-        if cache.rect != rect || cache.tint != tint || cache.pixels.len() != rw * rh * bpp {
-            let lut = TintTable::new(tint, self.target.format());
-            cache.pixels.clear();
-            cache.pixels.resize(rw * rh * bpp, 0);
-            for (i, py) in (rect.y0..rect.y1).enumerate() {
-                let src = &self.blurred.row(py as usize)[rect.x0 as usize * bpp..rect.x1 as usize * bpp];
-                let dst = &mut cache.pixels[i * rw * bpp..(i + 1) * rw * bpp];
-                lut.apply(src, dst, bpp);
-            }
-            cache.rect = rect;
-            cache.tint = tint;
-        }
-
-        let clip = self.target.clip();
-        let x0 = rect.x0.max(clip.x0);
-        let y0 = rect.y0.max(clip.y0);
-        let x1 = rect.x1.min(clip.x1);
-        let y1 = rect.y1.min(clip.y1);
-        if x1 <= x0 || y1 <= y0 {
-            return;
-        }
-        for py in y0..y1 {
-            let ly = py - y;
-            let (run_start, run_end) = if ly >= r && ly < h - r {
-                (x0, x1)
-            } else {
-                let inset = shapes::corner_inset(ly, h, r);
-                ((x + inset).max(x0), (x + w - inset).min(x1))
-            };
-            for px in x0..run_start {
-                self.glass_pixel(px, py, x, y, w, h, r, tint, 255);
-            }
-            if run_end > run_start {
-                let row = (py - rect.y0) as usize * rw * bpp;
-                let from = row + (run_start - rect.x0) as usize * bpp;
-                let to = row + (run_end - rect.x0) as usize * bpp;
-                let dst = self.target.row_mut(py as usize);
-                dst[run_start as usize * bpp..run_end as usize * bpp].copy_from_slice(&cache.pixels[from..to]);
-            }
-            for px in run_end.max(run_start)..x1 {
-                self.glass_pixel(px, py, x, y, w, h, r, tint, 255);
             }
         }
     }
@@ -332,6 +261,7 @@ pub fn init(fb: &'static mut BootFb) {
         background: vec![0; len],
         blurred: vec![0; len],
         check: vec![0; len],
+        planes: Vec::new(),
     });
     crate::serial_println!(
         "[display] {} KiB of buffers on the heap ({} bytes per frame)",
@@ -360,6 +290,8 @@ pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {
         let mut frame = Frame {
             target,
             blurred: Framebuffer::from_raw(&mut display.blurred, info),
+            planes: &display.planes,
+            stride,
         };
         f(&mut frame);
     }
@@ -388,6 +320,16 @@ pub fn bake_background<F: FnOnce(&mut Framebuffer)>(f: F) {
     let mut blurred = Framebuffer::from_raw(&mut display.blurred, info);
     let (w, h) = (blurred.width() as i32, blurred.height() as i32);
     crate::gfx::blur::box_blur_region(&mut blurred, 0, 0, w, h, GLASS_RADIUS, GLASS_PASSES);
+
+    let len = display.blurred.len();
+    display.planes.resize_with(GLASS_ALPHAS.len(), || GlassPlane {
+        tint: Color::TRANSPARENT,
+        pixels: vec![0; len],
+    });
+    for (plane, alpha) in display.planes.iter_mut().zip(GLASS_ALPHAS) {
+        plane.tint = Color::LUMEN_CARD.with_alpha(alpha);
+        TintTable::new(plane.tint, info.pixel_format).apply(&display.blurred, &mut plane.pixels, info.bytes_per_pixel);
+    }
 }
 
 pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
@@ -422,6 +364,8 @@ pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
             let mut frame = Frame {
                 target,
                 blurred: Framebuffer::from_raw(&mut display.blurred, info),
+                planes: &display.planes,
+                stride,
             };
             f(&mut frame);
         }

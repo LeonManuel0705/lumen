@@ -167,6 +167,22 @@ impl Canvas for Framebuffer<'_> {
                 return;
             }
         };
+        if bpp == 3 && opacity == 255 && self.format == PixelFormat::Bgr {
+            for (slot, c) in row.chunks_exact_mut(3).zip(&src[..n]) {
+                if c.a == 0 {
+                    continue;
+                }
+                let inv = 255 - c.a;
+                if inv == 0 {
+                    slot.copy_from_slice(&[c.b, c.g, c.r]);
+                } else {
+                    slot[0] = mul255(c.b, c.a) + mul255(slot[0], inv);
+                    slot[1] = mul255(c.g, c.a) + mul255(slot[1], inv);
+                    slot[2] = mul255(c.r, c.a) + mul255(slot[2], inv);
+                }
+            }
+            return;
+        }
         for (i, c) in src[..n].iter().enumerate() {
             let a = mul255(c.a, opacity);
             if a == 0 {

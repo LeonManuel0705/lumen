@@ -42,8 +42,9 @@ latency all become kernel concerns.
   German from the CMOS date registers, and an animated unlock into the desktop
 * A window compositor: windows own an RGBA surface on the heap, stack, raise on click,
   drag by the title bar, resize from a grip in the bottom right corner, and scale in and
-  out of existence. The glass they are made of reads its frosted backdrop from a blurred
-  copy of the wallpaper rather than blurring the screen again every frame
+  out of existence. Nothing jumps: an arrangement moves every window's real position at once
+  and lets a spring carry the visible one after it. The glass they are made of is blurred and
+  tinted once for the whole wallpaper at boot, so drawing it is a row copy
 * Damage tracking: a frame repaints only the regions that changed, with a clip rectangle
   carried through the drawing primitives so they narrow their loops to it instead of
   drawing pixels that will be thrown away, and a self-test that catches a region somebody
@@ -84,10 +85,13 @@ That builds the kernel for `x86_64-unknown-none`, assembles a bootable BIOS disk
 and launches QEMU at 1280x720 with the host clock passed through.
 
 The current build boots into a lock screen. Any key or a click unlocks it, and the desktop
-arrives with two windows. Drag them by the title bar, pull the dotted grip in the bottom
-right corner to resize them, click one to bring it to the front, close one with the red dot
-or tuck it away with the amber one, and launch apps from the dock by clicking or with the
-number keys 1 to 6. A tucked away window comes back from its dock icon.
+arrives with two windows. Drag them by the title bar, or throw them and let them glide to a
+stop. Drag one against the left or right edge to fill that half of the screen, or against the
+top edge to fill all of it; a pale pane shows where it will land, and dragging it away again
+gives it its old size back. Pull the dotted grip in the bottom right corner to resize a window,
+click one to bring it to the front, close one with the red dot or tuck it away with the amber
+one, and launch apps from the dock by clicking or with the number keys 1 to 6. A tucked away
+window comes back from its dock icon.
 
 | Keys | Effect |
 |:---|:---|
@@ -115,7 +119,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | Alt-E | Give every window the content size of the focused one |
 | Alt-S | Scatter every window to a random spot on the desktop |
 | Alt-U | Put every window back where the last arrangement found it |
-| Alt-Enter | Stretch the focused window over the desktop above the dock |
+| Alt-Enter, double click on a title bar | Stretch the focused window over the desktop above the dock, and back |
 | Alt-R | Give the focused window its opening size back |
 | Alt-Shift-R | Give every window its opening size back |
 | Alt-H | Send the focused window back to where it opened |
@@ -171,6 +175,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 |:---|:---|
 | `LUMEN_DISPLAY` | QEMU display backend. Defaults to `default,show-cursor=on`. Set to `none` for headless runs. |
 | `LUMEN_QEMU_ARGS` | Extra QEMU arguments appended after the defaults, split on whitespace. |
+| `LUMEN_VERIFY` | Set at build time to switch on the compositor self-test. |
 
 ## Repository layout
 
@@ -182,7 +187,7 @@ number keys 1 to 6. A tucked away window comes back from its dock icon.
 | `kernel/src/anim/` | Spring integrator, tween engine, easing curves |
 | `kernel/src/input/` | PS/2, keyboard, mouse |
 | `kernel/src/mem/` | Frame allocator, page mapping, heap allocator |
-| `kernel/src/display.rs` | Frame composition, the glass cache and the compositor self-test |
+| `kernel/src/display.rs` | Frame composition, the glass planes and the compositor self-test |
 | `kernel/src/scene.rs` | The shell: lock screen, unlock, cursor, ripples and keyboard shortcuts |
 | `kernel/src/dock.rs` | The dock: magnification, launch physics and tooltips |
 | `kernel/src/widgets.rs` | The rolling clock and embossed text shared by the lock screen, top bar and Uhr |
@@ -200,7 +205,7 @@ unpinned nightly breaks the build roughly once a month.
 ## Status
 
 What runs today: the kernel boots, sets up its own descriptor tables and interrupts, maps
-itself a 24 MiB heap, keeps the real date and time from the CMOS clock, and comes up in a
+itself a 96 MiB heap, keeps the real date and time from the CMOS clock, and comes up in a
 lock screen with a 96 pixel rolling clock and the German date. Space or a click plays a
 0.55 second unlock into the desktop, where a compositor puts app windows on screen over a
 frosted top bar and dock. Keyboard and mouse are decoded from the PS/2 controller.
@@ -218,9 +223,9 @@ That middle row is the one that matters: 23 ms of work per frame down to 5 ms, w
 is 4.4 times less, while drawing twice as many frames.
 
 A missed damage region is invisible until somebody happens to look at the right pixel at
-the right moment, so the kernel checks its own work: every two seconds it redraws the
-whole scene into scratch space and compares, and reports the first disagreeing pixel over
-the serial port. Set `VERIFY_EVERY` to 0 in `main.rs` to turn it off.
+the right moment, so the kernel can check its own work: built with `LUMEN_VERIFY=1` it
+redraws the whole scene into scratch space every six frames, compares, and reports the first
+disagreeing pixel over the serial port.
 
 Windows minimise, but for now they fade out like a closing window instead of pouring
 into the dock, and window glass reads its frosted backdrop from the wallpaper rather than

@@ -1,0 +1,422 @@
+use alloc::boxed::Box;
+
+use crate::anim::{easing, Spring, Tween};
+use crate::apps::{App, AppKind};
+use crate::display::Frame;
+use crate::gfx::{font_data, shapes, text, Canvas, Color, Rect, Surface};
+
+use super::glide::Glide;
+use super::TOP_BAR_FLOOR;
+
+pub const TITLE_BAR: i32 = 38;
+pub const CORNER: i32 = 20;
+pub const CONTENT_INSET: i32 = 8;
+const OPEN_SECONDS: f32 = 0.42;
+const CLOSE_SECONDS: f32 = 0.24;
+const MINIMIZE_SECONDS: f32 = 0.24;
+const CLOSE_DOT: i32 = 11;
+const DOT_GAP: i32 = 30;
+const GRIP_SIZE: f32 = 26.0;
+const SMALLEST_CONTENT: i32 = 48;
+const TINT_REST: f32 = 92.0;
+const TINT_FOCUS: f32 = 20.0;
+const TINT_STEPS: f32 = 4.0;
+const DOT_REST: Color = Color::rgba(255, 255, 255, 150);
+const DOT_CLOSE: Color = Color::rgb(255, 120, 130);
+const DOT_MINIMIZE: Color = Color::rgb(255, 190, 90);
+
+#[derive(Copy, Clone)]
+pub struct Placement {
+    pub at: (f32, f32),
+    pub content: (i32, i32),
+}
+
+pub struct Window {
+    pub id: u32,
+    pub kind: AppKind,
+    pub app: Box<dyn App>,
+    pub surface: Surface,
+    pub x: f32,
+    pub y: f32,
+    pub home: (f32, f32),
+    pub width: i32,
+    pub height: i32,
+    pub closing: Option<Tween>,
+    pub minimizing: Option<Tween>,
+    pub minimized: bool,
+    pub before_snap: Option<Placement>,
+    pub lift: Spring,
+    pub glide: Glide,
+    pub content_damage: Rect,
+    open: Tween,
+    focus: Spring,
+    moved: bool,
+    shown: Rect,
+    last_ink: Rect,
+    first_frame: bool,
+}
+
+impl Window {
+    pub fn new(id: u32, kind: AppKind, (x, y): (f32, f32), delay: f32) -> Self {
+        let (content_w, content_h) = kind.content_size();
+        let (width, height) = Self::outer_size((content_w as i32, content_h as i32));
+        Self {
+            id,
+            kind,
+            app: kind.spawn(content_w, content_h),
+            surface: Surface::new(content_w, content_h),
+            x,
+            y,
+            home: (x, y),
+            width,
+            height,
+            closing: None,
+            minimizing: None,
+            minimized: false,
+            before_snap: None,
+            lift: Spring::new(0.0, 190.0, 22.0),
+            glide: Glide::new(),
+            content_damage: Rect::EMPTY,
+            open: Tween::new(OPEN_SECONDS, delay),
+            focus: Spring::new(0.0, 240.0, 28.0),
+            moved: true,
+            shown: Rect::EMPTY,
+            last_ink: Rect::EMPTY,
+            first_frame: true,
+        }
+    }
+
+    pub fn outer_size((content_w, content_h): (i32, i32)) -> (i32, i32) {
+        (content_w + CONTENT_INSET * 2, content_h + TITLE_BAR + CONTENT_INSET)
+    }
+
+    pub fn inner_size(width: f32, height: f32) -> (i32, i32) {
+        (width as i32 - CONTENT_INSET * 2, height as i32 - TITLE_BAR - CONTENT_INSET)
+    }
+
+    pub fn content_size(&self) -> (i32, i32) {
+        Self::inner_size(self.width as f32, self.height as f32)
+    }
+
+    pub fn placement(&self) -> Placement {
+        Placement { at: (self.x, self.y), content: self.content_size() }
+    }
+
+    fn presentation(&self) -> (f32, u8) {
+        let t = self.open.t();
+        let scale = 0.86 + 0.14 * easing::ease_out_back(t);
+        let opacity = easing::ease_out_quad(t);
+        let Some(leave) = self.closing.as_ref().or(self.minimizing.as_ref()) else {
+            return (scale, (opacity * 255.0) as u8);
+        };
+        let c = leave.t();
+        (
+            scale * (1.0 - 0.12 * easing::ease_in_quad(c)),
+            (opacity * (1.0 - c) * 255.0) as u8,
+        )
+    }
+
+    fn scale(&self) -> f32 {
+        self.presentation().0 * (1.0 + 0.02 * self.lift.current.clamp(0.0, 1.5))
+    }
+
+    pub fn is_present(&self) -> bool {
+        self.closing.is_none() && self.minimizing.is_none() && !self.minimized
+    }
+
+    pub fn is_interactive(&self) -> bool {
+        self.is_present() && self.presentation().1 >= 8
+    }
+
+    pub fn begin_close(&mut self) {
+        self.closing = self.minimizing.take().or(Some(Tween::new(CLOSE_SECONDS, 0.0)));
+        crate::serial_println!("[wm] window {} closing", self.id);
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.closing.as_ref().is_some_and(|c| c.is_done())
+    }
+
+    pub fn begin_minimize(&mut self) {
+        self.minimizing = Some(Tween::new(MINIMIZE_SECONDS, 0.0));
+        crate::serial_println!("[wm] window {} minimizing", self.id);
+    }
+
+    pub fn finish_minimize(&mut self) {
+        if self.minimizing.as_ref().is_some_and(|m| m.is_done()) {
+            self.minimizing = None;
+            self.minimized = true;
+            crate::serial_println!("[wm] window {} minimized", self.id);
+        }
+    }
+
+    pub fn restore(&mut self) {
+        self.minimizing = None;
+        self.minimized = false;
+        self.open = Tween::new(OPEN_SECONDS, 0.0);
+        self.first_frame = true;
+        self.moved = true;
+        crate::serial_println!("[wm] window {} restored", self.id);
+    }
+
+    pub fn visual(&self) -> [f32; 4] {
+        let [dx, dy, dw, dh] = self.glide.offset();
+        [self.x + dx, self.y + dy, self.width as f32 + dw, self.height as f32 + dh]
+    }
+
+    fn frame_rect(&self) -> (i32, i32, i32, i32) {
+        let scale = self.scale();
+        let [vx, vy, vw, vh] = self.visual();
+        let w = (vw * scale) as i32;
+        let h = (vh * scale) as i32;
+        let cx = vx + vw * 0.5;
+        let cy = vy + vh * 0.5;
+        ((cx - w as f32 * 0.5) as i32, (cy - h as f32 * 0.5) as i32, w, h)
+    }
+
+    fn hit_rect(&self) -> (i32, i32, i32, i32) {
+        (self.x as i32, self.y as i32, self.width, self.height)
+    }
+
+    pub fn contains(&self, px: f32, py: f32) -> bool {
+        let (x, y, w, h) = self.hit_rect();
+        px >= x as f32 && py >= y as f32 && px < (x + w) as f32 && py < (y + h) as f32
+    }
+
+    pub fn on_title_bar(&self, px: f32, py: f32) -> bool {
+        self.contains(px, py) && py < self.y + TITLE_BAR as f32
+    }
+
+    fn close_dot(&self) -> (i32, i32) {
+        let (x, y, _, _) = self.hit_rect();
+        (x + 20, y + TITLE_BAR / 2)
+    }
+
+    fn minimize_dot(&self) -> (i32, i32) {
+        let (cx, cy) = self.close_dot();
+        (cx + DOT_GAP, cy)
+    }
+
+    pub fn on_grip(&self, px: f32, py: f32) -> bool {
+        let (x, y, w, h) = self.hit_rect();
+        self.contains(px, py) && px >= (x + w) as f32 - GRIP_SIZE && py >= (y + h) as f32 - GRIP_SIZE
+    }
+
+    fn near_dot(px: f32, py: f32, (cx, cy): (i32, i32)) -> bool {
+        let dx = px - cx as f32;
+        let dy = py - cy as f32;
+        dx * dx + dy * dy < ((CLOSE_DOT + 5) * (CLOSE_DOT + 5)) as f32
+    }
+
+    pub fn on_close(&self, px: f32, py: f32) -> bool {
+        Self::near_dot(px, py, self.close_dot())
+    }
+
+    pub fn on_minimize(&self, px: f32, py: f32) -> bool {
+        Self::near_dot(px, py, self.minimize_dot())
+    }
+
+    pub fn content_origin(&self) -> (f32, f32) {
+        (self.x + CONTENT_INSET as f32, self.y + TITLE_BAR as f32)
+    }
+
+    pub fn painted(&self) -> Rect {
+        let (x, y, w, h) = self.frame_rect();
+        Rect::from_size(x, y, w, h).union(&shapes::shadow_bounds(x, y, w, h))
+    }
+
+    pub fn place(&mut self, x: f32, y: f32, screen: (f32, f32)) {
+        let max_x = (screen.0 - self.width as f32 * 0.4).max(0.0);
+        let max_y = (screen.1 - TITLE_BAR as f32 - 8.0).max(TOP_BAR_FLOOR);
+        self.x = x.clamp(-self.width as f32 * 0.6, max_x);
+        self.y = y.clamp(TOP_BAR_FLOOR, max_y);
+    }
+
+    pub fn glide_to(&mut self, (x, y): (f32, f32), screen: (f32, f32)) {
+        let from = (self.x, self.y);
+        self.place(x, y, screen);
+        self.glide.shift([from.0 - self.x, from.1 - self.y, 0.0, 0.0]);
+    }
+
+    pub fn glide_to_size(&mut self, content: (i32, i32), screen: (f32, f32)) {
+        let from = (self.width, self.height);
+        self.set_size(content, screen);
+        self.glide
+            .shift([0.0, 0.0, (from.0 - self.width) as f32, (from.1 - self.height) as f32]);
+    }
+
+    pub fn glide_into(&mut self, area: [f32; 4], screen: (f32, f32)) {
+        self.glide_to((area[0], area[1]), screen);
+        self.glide_to_size(Self::inner_size(area[2], area[3]), screen);
+    }
+
+    pub fn glide_back(&mut self, to: Placement, screen: (f32, f32)) {
+        self.glide_to(to.at, screen);
+        self.glide_to_size(to.content, screen);
+    }
+
+    pub fn set_size(&mut self, (content_w, content_h): (i32, i32), screen: (f32, f32)) {
+        let (min_w, min_h) = self.kind.min_content_size();
+        let max_w = ((screen.0 - self.x) as i32 - CONTENT_INSET * 2).max(min_w as i32);
+        let max_h = ((screen.1 - self.y) as i32 - TITLE_BAR - CONTENT_INSET).max(min_h as i32);
+        (self.width, self.height) = Self::outer_size((
+            content_w.clamp(min_w as i32, max_w),
+            content_h.clamp(min_h as i32, max_h),
+        ));
+    }
+
+    fn fit_surface(&mut self) {
+        let [_, _, w, h] = self.visual();
+        let (content_w, content_h) = Self::inner_size(w, h);
+        let size = (content_w.max(SMALLEST_CONTENT) as usize, content_h.max(SMALLEST_CONTENT) as usize);
+        if size == (self.surface.width(), self.surface.height()) {
+            return;
+        }
+        self.surface.resize(size.0, size.1);
+        self.app.resize(size.0, size.1);
+        self.first_frame = true;
+        self.last_ink = Rect::EMPTY;
+    }
+
+    pub fn reset_size(&mut self, screen: (f32, f32)) {
+        let (content_w, content_h) = self.kind.content_size();
+        self.glide_to_size((content_w as i32, content_h as i32), screen);
+    }
+
+    pub fn animate(&mut self, dt: f32, focused: bool, dragged: bool) {
+        let before = self.shown;
+        self.lift.set_target(if dragged { 1.0 } else { 0.0 });
+        self.focus.set_target(if focused { 1.0 } else { 0.0 });
+        let stirring = !self.is_open_done()
+            || !self.glide.is_resting()
+            || !self.lift.is_resting()
+            || !self.focus.is_resting()
+            || self.closing.is_some()
+            || self.minimizing.is_some();
+
+        self.open.step(dt);
+        self.glide.step(dt);
+        self.lift.step(dt);
+        if self.lift.is_settled(0.002) {
+            self.lift.rest();
+        }
+        self.focus.step(dt);
+        if self.focus.is_settled(0.01) {
+            self.focus.rest();
+        }
+        if let Some(leave) = self.closing.as_mut().or(self.minimizing.as_mut()) {
+            leave.step(dt);
+        }
+        self.fit_surface();
+
+        let after = self.painted();
+        self.shown = after;
+        self.moved |= stirring || self.first_frame || dragged || before != after;
+        if self.moved {
+            self.content_damage = self.content_damage.union(&before).union(&after);
+        }
+    }
+
+    fn is_open_done(&self) -> bool {
+        self.open.t() >= 1.0
+    }
+
+    pub fn render_surface(&mut self) {
+        let full = self.surface.full_rect();
+        let ink = if self.first_frame { Some(full) } else { self.app.painted() };
+        self.first_frame = false;
+        let Some(ink) = ink else { return };
+
+        let (ox, oy) = self.content_origin();
+        let changed = ink.union(&self.last_ink).intersect(&full);
+        self.last_ink = ink;
+
+        self.surface.clear_rect(changed, Color::TRANSPARENT);
+        self.surface.set_clip(changed);
+        self.app.draw(&mut self.surface);
+        self.surface.round_corners(CORNER - CONTENT_INSET, false, true);
+        self.surface.set_clip(full);
+        self.content_damage = self
+            .content_damage
+            .union(&changed.translate(ox as i32, oy as i32));
+    }
+
+    pub fn take_damage(&mut self) -> Rect {
+        self.moved = false;
+        core::mem::replace(&mut self.content_damage, Rect::EMPTY)
+    }
+
+    pub fn draw(&self, frame: &mut Frame) {
+        let (_, opacity) = self.presentation();
+        if opacity < 4 {
+            return;
+        }
+        let (x, y, w, h) = self.frame_rect();
+        let scale = self.scale();
+        let radius = (CORNER as f32 * scale) as i32;
+
+        if opacity >= 150 {
+            shapes::drop_shadow(frame, x, y, w, h, radius);
+        }
+        frame.glass_fill(x, y, w, h, radius, self.glass_tint(), opacity);
+        self.draw_face(frame, (x, y, w, h), scale, opacity);
+    }
+
+    fn glass_tint(&self) -> Color {
+        let focus = self.focus.current.clamp(0.0, 1.0);
+        let stepped = (focus * TINT_STEPS + 0.5) as i32 as f32 / TINT_STEPS;
+        Color::LUMEN_CARD.with_alpha((TINT_REST + TINT_FOCUS * stepped) as u8)
+    }
+
+    fn draw_face<C: Canvas>(&self, canvas: &mut C, (x, y, w, h): (i32, i32, i32, i32), scale: f32, opacity: u8) {
+        let focus = self.focus.current.clamp(0.0, 1.0);
+        let radius = (CORNER as f32 * scale) as i32;
+        let fade = |a: f32| ((a as u32 * opacity as u32) / 255) as u8;
+        let toward = |rest: f32, focused: f32| fade(easing::lerp(rest, focused, focus));
+
+        shapes::glass_highlights(canvas, x, y, w, h, radius, fade(255.0));
+
+        let bar_h = (TITLE_BAR as f32 * scale) as i32;
+        shapes::fill_rect(canvas, x + 10, y + bar_h - 1, w - 20, 1, Color::WHITE.with_alpha(fade(90.0)));
+
+        let dot_y = y + bar_h / 2;
+        let dot_r = (CLOSE_DOT as f32 * scale) as i32;
+        for (offset, accent) in [(20, DOT_CLOSE), (20 + DOT_GAP, DOT_MINIMIZE)] {
+            let dot_x = x + (offset as f32 * scale) as i32;
+            let color = Color::lerp(DOT_REST, accent, (focus * 255.0) as u8);
+            shapes::fill_circle(canvas, dot_x, dot_y, dot_r, color.fade(opacity));
+            shapes::fill_circle(
+                canvas,
+                dot_x - dot_r / 4,
+                dot_y - dot_r / 4,
+                (dot_r / 3).max(1),
+                Color::WHITE.with_alpha(fade(150.0)),
+            );
+        }
+
+        let title = self.app.title();
+        let title_x = x + w / 2 - text::measure(&font_data::FONT_UI, title) / 2;
+        let title_baseline = y + bar_h / 2 + 7;
+        text::draw_text(canvas, &font_data::FONT_UI, title, title_x, title_baseline + 1, Color::WHITE.with_alpha(fade(70.0)));
+        text::draw_text(canvas, &font_data::FONT_UI, title, title_x, title_baseline, Color::LUMEN_INK.with_alpha(toward(150.0, 230.0)));
+
+        let inset = (CONTENT_INSET as f32 * scale) as i32;
+        self.surface
+            .blit_into(canvas, x + inset, y + bar_h, w - inset * 2, h - bar_h - inset, opacity);
+
+        let grip_color = Color::WHITE.with_alpha(toward(100.0, 170.0));
+        let grip_dot = ((2.0 * scale) as i32).max(1);
+        let (grip_x, grip_y) = (x + w - (13.0 * scale) as i32, y + h - (13.0 * scale) as i32);
+        let grip_gap = (6.0 * scale) as i32;
+        for row in 0..3 {
+            for col in 0..=row {
+                shapes::fill_circle(canvas, grip_x - col * grip_gap, grip_y - (row - col) * grip_gap, grip_dot, grip_color);
+            }
+        }
+
+        let ring = toward(0.0, 120.0);
+        if ring > 0 {
+            shapes::stroke_rounded_rect(canvas, x, y, w, h, radius, Color::WHITE.with_alpha(ring));
+        }
+    }
+}

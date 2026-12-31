@@ -7,7 +7,7 @@ use x86_64::VirtAddr;
 use super::allocator::LumenAllocator;
 
 pub const HEAP_START: usize = 0x_4444_4444_0000;
-pub const HEAP_SIZE: usize = 24 * 1024 * 1024;
+pub const HEAP_SIZE: usize = 96 * 1024 * 1024;
 
 #[global_allocator]
 pub static ALLOCATOR: LumenAllocator = LumenAllocator::empty();

@@ -10,7 +10,10 @@ pub struct Surface {
     height: usize,
     clip: Rect,
     pixels: Vec<Color>,
+    inked: Vec<(u16, u16)>,
 }
+
+const NO_INK: (u16, u16) = (u16::MAX, 0);
 
 impl Surface {
     pub fn new(width: usize, height: usize) -> Self {
@@ -19,14 +22,22 @@ impl Surface {
             height,
             clip: Rect::new(0, 0, width as i32, height as i32),
             pixels: vec![Color::TRANSPARENT; width * height],
+            inked: vec![NO_INK; height],
         }
     }
 
     pub fn resize(&mut self, width: usize, height: usize) {
+        let need = width * height;
         self.width = width;
         self.height = height;
         self.pixels.clear();
-        self.pixels.resize(width * height, Color::TRANSPARENT);
+        if self.pixels.capacity() < need {
+            self.pixels = Vec::new();
+            self.pixels.reserve_exact(need + need / 4);
+        }
+        self.pixels.resize(need, Color::TRANSPARENT);
+        self.inked.clear();
+        self.inked.resize(height, NO_INK);
         self.clip = self.full_rect();
     }
 
@@ -75,6 +86,25 @@ impl Surface {
             let start = y * self.width + rect.x0 as usize;
             let end = y * self.width + rect.x1 as usize;
             self.pixels[start..end].fill(c);
+            if c.a > 0 {
+                self.touch(y, rect.x0 as usize, rect.x1 as usize);
+            } else {
+                let (from, to) = self.inked[y];
+                if from as i32 >= rect.x0 && to as i32 <= rect.x1 {
+                    self.inked[y] = NO_INK;
+                }
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn touch(&mut self, y: usize, x0: usize, x1: usize) {
+        let span = &mut self.inked[y];
+        if (x0 as u16) < span.0 {
+            span.0 = x0 as u16;
+        }
+        if (x1 as u16) > span.1 {
+            span.1 = x1 as u16;
         }
     }
 
@@ -96,79 +126,54 @@ impl Surface {
             return;
         }
 
-        let sx = (x0 - x) as usize;
-        let run = (x1 - x0) as usize;
         for py in y0..y1 {
-            let start = (py - y) as usize * self.width + sx;
-            dst.blend_row(x0 as usize, py as usize, &self.pixels[start..start + run], opacity);
+            let sy = (py - y) as usize;
+            let (from, to) = self.inked[sy];
+            let left = x0.max(x + from as i32);
+            let right = x1.min(x + to as i32);
+            if right <= left {
+                continue;
+            }
+            let start = sy * self.width + (left - x) as usize;
+            let run = (right - left) as usize;
+            dst.blend_row(left as usize, py as usize, &self.pixels[start..start + run], opacity);
         }
     }
 
-    pub fn blit_scaled<C: Canvas>(
-        &self,
-        dst: &mut C,
-        center_x: f32,
-        center_y: f32,
-        scale: f32,
-        opacity: u8,
-    ) {
-        if opacity == 0 || scale <= 0.01 {
-            return;
-        }
-        if (scale - 1.0).abs() < 0.002 {
-            let x = (center_x - self.width as f32 * 0.5) as i32;
-            let y = (center_y - self.height as f32 * 0.5) as i32;
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_into<C: Canvas>(&self, dst: &mut C, x: i32, y: i32, w: i32, h: i32, opacity: u8) {
+        if w == self.width as i32 && h == self.height as i32 {
             return self.blit(dst, x, y, opacity);
         }
-
-        let out_w = (self.width as f32 * scale) as i32;
-        let out_h = (self.height as f32 * scale) as i32;
-        if out_w <= 0 || out_h <= 0 {
+        if opacity == 0 || w <= 0 || h <= 0 || self.pixels.is_empty() {
             return;
         }
-        let origin_x = (center_x - out_w as f32 * 0.5) as i32;
-        let origin_y = (center_y - out_h as f32 * 0.5) as i32;
-
-        let step = ((1.0 / scale) * 65536.0) as i64;
         let (cx0, cy0, cx1, cy1) = dst.bounds();
-        let x0 = origin_x.max(cx0);
-        let y0 = origin_y.max(cy0);
-        let x1 = (origin_x + out_w).min(cx1);
-        let y1 = (origin_y + out_h).min(cy1);
+        let x0 = x.max(cx0);
+        let y0 = y.max(cy0);
+        let x1 = (x + w).min(cx1).min(x0 + SCRATCH_ROW as i32);
+        let y1 = (y + h).min(cy1);
         if x1 <= x0 || y1 <= y0 {
             return;
         }
 
         let n = (x1 - x0) as usize;
-        if n > SCRATCH_ROW {
-            for py in y0..y1 {
-                let sy = (((py - origin_y) as i64 * step) >> 16) as usize;
-                if sy >= self.height {
-                    continue;
-                }
-                for px in x0..x1 {
-                    let sx = (((px - origin_x) as i64 * step) >> 16) as usize;
-                    if sx < self.width {
-                        dst.paint(px as usize, py as usize, self.at(sx, sy).fade(opacity));
-                    }
-                }
-            }
-            return;
-        }
+        let step_x = ((self.width as i64) << 16) / w as i64;
+        let step_y = ((self.height as i64) << 16) / h as i64;
         let mut columns = [0u16; SCRATCH_ROW];
-        for (k, px) in (x0..x1).enumerate() {
-            let sx = (((px - origin_x) as i64 * step) >> 16) as usize;
-            columns[k] = sx.min(self.width - 1) as u16;
+        for (k, column) in columns[..n].iter_mut().enumerate() {
+            let sx = (((x0 - x) as i64 + k as i64) * step_x >> 16) as usize;
+            *column = sx.min(self.width - 1) as u16;
         }
         let mut row = [Color::TRANSPARENT; SCRATCH_ROW];
         for py in y0..y1 {
-            let sy = (((py - origin_y) as i64 * step) >> 16) as usize;
-            if sy >= self.height {
+            let sy = (((py - y) as i64 * step_y >> 16) as usize).min(self.height - 1);
+            if self.inked[sy] == NO_INK {
                 continue;
             }
             let source = &self.pixels[sy * self.width..(sy + 1) * self.width];
-            for k in 0..n {
-                row[k] = source[columns[k] as usize];
+            for (slot, column) in row[..n].iter_mut().zip(&columns[..n]) {
+                *slot = source[*column as usize];
             }
             dst.blend_row(x0 as usize, py as usize, &row[..n], opacity);
         }
@@ -196,6 +201,7 @@ impl Canvas for Surface {
         if !self.clip.contains(x, y) {
             return;
         }
+        self.touch(y, x, x + 1);
         self.pixels[y * self.width + x] = c;
     }
 
@@ -209,6 +215,7 @@ impl Canvas for Surface {
             return;
         }
         let (x, n) = (x0 as usize, (x1 - x0) as usize);
+        self.touch(y, x, x + n);
         let start = y * self.width + x;
         if c.a == 255 {
             self.pixels[start..start + n].fill(c);
@@ -223,6 +230,7 @@ impl Canvas for Surface {
         if c.a == 0 || !self.clip.contains(x, y) {
             return;
         }
+        self.touch(y, x, x + 1);
         let idx = y * self.width + x;
         self.pixels[idx] = c.over_straight(self.pixels[idx]);
     }

@@ -96,7 +96,11 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
     serial_println!("[lumen] entering main loop");
 
-    const VERIFY_EVERY: u32 = 0;
+    const VERIFY_EVERY: u32 = if option_env!("LUMEN_VERIFY").is_some() { 6 } else { 0 };
+
+    if VERIFY_EVERY > 0 {
+        serial_println!("[lumen] compositor self-test runs every {} frames", VERIFY_EVERY);
+    }
 
     let dt = 1.0 / arch::TICK_HZ as f32;
     let mut last_seen: u64 = 0;

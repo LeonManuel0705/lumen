@@ -139,9 +139,13 @@ impl BallApp {
     fn fit(&mut self, width: usize, height: usize) {
         self.width = width as f32;
         self.height = height as f32;
-        self.x = self.x.clamp(RADIUS, (self.width - RADIUS).max(RADIUS));
-        self.y = self.y.clamp(RADIUS, (self.height - RADIUS).max(RADIUS));
-        self.trail = [(self.x, self.y); TRAIL_LEN];
+        let far = ((self.width - RADIUS).max(RADIUS), (self.height - RADIUS).max(RADIUS));
+        self.x = self.x.clamp(RADIUS, far.0);
+        self.y = self.y.clamp(RADIUS, far.1);
+        for (tx, ty) in self.trail.iter_mut() {
+            *tx = tx.clamp(RADIUS, far.0);
+            *ty = ty.clamp(RADIUS, far.1);
+        }
     }
 
     fn damping(&self, base: f32) -> f32 {
