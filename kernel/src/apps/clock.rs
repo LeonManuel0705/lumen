@@ -13,6 +13,7 @@ const MINUTE_HOP: f32 = -220.0;
 const SHAKE_KICK: f32 = 260.0;
 const SHAKE_LIFT: f32 = -200.0;
 const TICK_HOP: f32 = -90.0;
+const DROP_KICK: f32 = 640.0;
 
 pub struct ClockApp {
     clock: RollingClock,
@@ -129,6 +130,9 @@ impl App for ClockApp {
         if input.keys.pressed(Key::Char('y')) {
             self.sway.rest();
             self.hop.rest();
+        }
+        if input.keys.pressed(Key::Char('g')) {
+            self.hop.nudge(DROP_KICK);
         }
         if input.keys.pressed(Key::Char('m')) {
             let quiet = !self.caption_hidden || self.beating;
