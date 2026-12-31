@@ -8,11 +8,12 @@ use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
 use crate::input::{Key, KeyBatch, Snapshot};
+use crate::pager::Pager;
 use crate::sky::Sky;
 use crate::sound;
 use crate::theme;
 use crate::widgets::{self, RollingClock};
-use crate::wm::{Pointer, WindowManager};
+use crate::wm::{Pointer, WindowManager, SPACES};
 
 #[derive(PartialEq, Copy, Clone)]
 enum ShellMode {
@@ -45,6 +46,10 @@ impl Ripple {
     const NONE: Ripple = Ripple { x: 0.0, y: 0.0, age: 0.0, alive: false, start_r: 0.0, grow: 0.0, life: 1.0 };
 }
 
+fn space_key(c: char) -> Option<usize> {
+    [['1', '!'], ['2', '@'], ['3', '#']].iter().position(|keys| keys.contains(&c)).filter(|space| *space < SPACES)
+}
+
 pub struct Scene {
     width: f32,
     height: f32,
@@ -70,6 +75,7 @@ pub struct Scene {
     date_len: usize,
     windows: WindowManager,
     dock: Dock,
+    pager: Pager,
     greeted: bool,
     lock_key_down: bool,
     damage: Damage,
@@ -113,6 +119,7 @@ impl Scene {
             date_len: 0,
             windows: WindowManager::new(w, h, dock.tiles()),
             dock,
+            pager: Pager::new(),
             greeted: false,
             lock_key_down: false,
             damage: Damage::new(width as i32, height as i32),
@@ -241,6 +248,7 @@ impl Scene {
         } else {
             self.damage.add(self.top_clock_rect());
         }
+        self.damage.add(self.pager.take_damage());
         self.windows.damage_into(&mut self.damage);
         self.dock.damage(&mut self.damage);
     }
@@ -384,12 +392,22 @@ impl Scene {
                 Key::Right if event.mods.ctrl && event.mods.shift => self.windows.resize_focused(1, 0),
                 Key::Up if event.mods.ctrl && event.mods.shift => self.windows.resize_focused(0, -1),
                 Key::Down if event.mods.ctrl && event.mods.shift => self.windows.resize_focused(0, 1),
+                Key::Left if event.mods.ctrl => self.windows.step_space(-1),
+                Key::Right if event.mods.ctrl => self.windows.step_space(1),
                 Key::Left if event.mods.alt => self.windows.nudge_focused(-1, 0, event.mods.shift),
                 Key::Right if event.mods.alt => self.windows.nudge_focused(1, 0, event.mods.shift),
                 Key::Up if event.mods.alt => self.windows.nudge_focused(0, -1, event.mods.shift),
                 Key::Down if event.mods.alt => self.windows.nudge_focused(0, 1, event.mods.shift),
                 Key::Tab if event.mods.shift => self.windows.cycle_focus_back(),
                 Key::Tab => self.windows.cycle_focus(),
+                Key::Char(c) if event.mods.alt && space_key(c).is_some() => {
+                    let space = space_key(c).unwrap_or_default();
+                    if event.mods.shift {
+                        self.windows.carry_to_space(space);
+                    } else {
+                        self.windows.go_to_space(space);
+                    }
+                }
                 Key::Char(c) if ('1'..='6').contains(&c) => {
                     let slot = c as usize - '1' as usize;
                     let action = self.dock.activate_from_keyboard(slot);
@@ -444,7 +462,16 @@ impl Scene {
             let state = self.dock_state();
             self.dock.set_presence(self.chrome_t());
             let action = self.dock.update(dt, cursor, click, held, &state, interactive);
-            let covered = self.chrome_hit(cursor.0, cursor.1) || self.dock.covers(cursor.0, cursor.1);
+            let on_bar = self.chrome_hit(cursor.0, cursor.1);
+            let covered = on_bar || self.dock.covers(cursor.0, cursor.1);
+            if on_bar && self.mode == ShellMode::Desktop {
+                if input.wheel != 0 {
+                    self.windows.step_space(-input.wheel.signum());
+                }
+                if let Some(space) = Pager::space_at(self.top_bar_rect(), cursor.0, cursor.1).filter(|_| click) {
+                    self.windows.go_to_space(space);
+                }
+            }
             let taken = self.apply_dock(action) || covered;
             let for_apps = if self.mode == ShellMode::Locking {
                 KeyBatch::EMPTY
@@ -453,6 +480,7 @@ impl Scene {
             };
             let pointer = Pointer { at: cursor, clicked: click && !taken, held, wheel: input.wheel, covered };
             self.windows.update(dt, &pointer, &for_apps);
+            self.update_pager();
             while let Some(kind) = self.windows.take_poured() {
                 self.dock.swallow(kind.slot());
             }
@@ -595,6 +623,13 @@ impl Scene {
         self.top_clock.draw(fb, bx + bw / 2, baseline, Color::LUMEN_INK, master, pulse);
     }
 
+    fn update_pager(&mut self) {
+        let (position, haste, used) = self.windows.space_look();
+        let (x, y, w, h) = self.top_bar_rect();
+        let alpha = (easing::ease_out_quad(self.clock_entrance.t()) * self.chrome_t() * 255.0) as u8;
+        self.pager.update((x, y - self.top_bar_lift(), w, h), position, haste, used, alpha);
+    }
+
     fn draw_lock<C: Canvas>(&self, fb: &mut C) {
         let t_in = self.lock_entrance.t();
         let master = easing::ease_out_quad(t_in) * (1.0 - self.lock_slide());
@@ -631,6 +666,7 @@ impl Scene {
         self.dock.draw_icons(fb);
         if desktop {
             self.draw_top_clock(fb);
+            self.pager.draw(fb);
         }
 
         let clip = fb.clip();

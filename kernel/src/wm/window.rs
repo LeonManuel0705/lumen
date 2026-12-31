@@ -47,6 +47,10 @@ pub struct Window {
     pub width: i32,
     pub height: i32,
     pub minimized: bool,
+    pub space: usize,
+    pub away: bool,
+    pub carried: bool,
+    pub shift: f32,
     pub before_snap: Option<Placement>,
     pub lift: Spring,
     pub glide: Glide,
@@ -79,6 +83,10 @@ impl Window {
             width,
             height,
             minimized: false,
+            space: 0,
+            away: false,
+            carried: false,
+            shift: 0.0,
             before_snap: None,
             lift: Spring::new(0.0, 190.0, 22.0),
             glide: Glide::new(),
@@ -150,7 +158,7 @@ impl Window {
     }
 
     pub fn is_present(&self) -> bool {
-        !self.is_leaving() && !self.is_pouring() && !self.minimized
+        !self.is_leaving() && !self.is_pouring() && !self.minimized && !self.away
     }
 
     pub fn is_interactive(&self) -> bool {
@@ -205,6 +213,14 @@ impl Window {
         crate::serial_println!("[wm] window {} restored", self.id);
     }
 
+    pub fn is_tucked_away(&self) -> bool {
+        !self.is_leaving() && !self.away && (self.minimized || self.is_pouring())
+    }
+
+    pub fn redraw(&mut self) {
+        self.first_frame = true;
+    }
+
     pub fn finish_genie(&mut self) -> bool {
         let Some(genie) = self.genie.as_ref() else { return false };
         let leaving = genie.leaving;
@@ -229,7 +245,7 @@ impl Window {
         let [dx, dy, dw, dh] = self.glide.offset();
         let (least_w, least_h) = Self::outer_size(self.smallest());
         [
-            self.x + dx,
+            self.x + dx + self.shift,
             self.y + dy,
             (self.width as f32 + dw).max(least_w as f32),
             (self.height as f32 + dh).max(least_h as f32),

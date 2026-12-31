@@ -586,58 +586,42 @@ pub fn is_baking() -> bool {
     DISPLAY.lock().as_ref().is_some_and(|d| d.oven.is_some())
 }
 
+fn each_run(region: &Rect, info: FrameBufferInfo, len: usize, mut act: impl FnMut(core::ops::Range<usize>)) {
+    let bpp = info.bytes_per_pixel;
+    let stride = info.stride * bpp;
+    for y in region.y0 as usize..region.y1 as usize {
+        let row = y * stride;
+        let run = row + region.x0 as usize * bpp..row + region.x1 as usize * bpp;
+        if run.end > len {
+            break;
+        }
+        act(run);
+    }
+}
+
 pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
     let mut guard = DISPLAY.lock();
-    let display = match guard.as_mut() {
-        Some(d) => d,
-        None => return,
-    };
+    let Some(display) = guard.as_mut() else { return };
     let info = display.info;
-    let stride = info.stride * info.bytes_per_pixel;
-    let bpp = info.bytes_per_pixel;
+    let len = display.back.len();
+    let regions = damage.regions().iter().filter(|region| !region.is_empty());
 
-    for region in damage.regions() {
-        let region = *region;
-        if region.is_empty() {
-            continue;
-        }
-        let x_off = region.x0 as usize * bpp;
-        let run = (region.x1 - region.x0) as usize * bpp;
-
-        for py in region.y0 as usize..region.y1 as usize {
-            let off = py * stride + x_off;
-            if off + run > display.back.len() {
-                break;
-            }
-            display.back[off..off + run].copy_from_slice(&display.background[off..off + run]);
-        }
-
-        {
-            let mut target = Framebuffer::from_raw(&mut display.back, info);
-            target.set_clip(region);
-            let mut frame = Frame {
-                target,
-                blurred: Framebuffer::from_raw(&mut display.blurred, info),
-                planes: &display.planes,
-                stride,
-                glass_boost: display.glass_boost,
-                thorough: false,
-            };
-            f(&mut frame);
-        }
-
-        for py in region.y0 as usize..region.y1 as usize {
-            let off = py * stride + x_off;
-            if off + run > display.back.len() {
-                break;
-            }
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    display.back.as_ptr().add(off),
-                    display.front.add(off),
-                    run,
-                );
-            }
-        }
+    for region in regions.clone() {
+        each_run(region, info, len, |run| display.back[run.clone()].copy_from_slice(&display.background[run]));
+        let mut target = Framebuffer::from_raw(&mut display.back, info);
+        target.set_clip(*region);
+        f(&mut Frame {
+            target,
+            blurred: Framebuffer::from_raw(&mut display.blurred, info),
+            planes: &display.planes,
+            stride: info.stride * info.bytes_per_pixel,
+            glass_boost: display.glass_boost,
+            thorough: false,
+        });
+    }
+    for region in regions {
+        each_run(region, info, len, |run| unsafe {
+            core::ptr::copy_nonoverlapping(display.back.as_ptr().add(run.start), display.front.add(run.start), run.len());
+        });
     }
 }

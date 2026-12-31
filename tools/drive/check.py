@@ -15,6 +15,7 @@ CHORDS = (
     + [f"alt-{key}" for key in ("b", "c", "d", "e", "g", "h", "r", "s", "t", "u", "x", "ret")]
     + [f"alt-shift-{key}" for key in ("b", "c", "h", "m", "r", "v", "ret")]
     + ["ctrl-w", "ctrl-m", "ctrl-shift-m", "ctrl-alt-m", "ctrl-alt-w", "ctrl-shift-w", "ctrl-l", "tab", "shift-tab", "esc"]
+    + ["ctrl-left", "ctrl-right"] + [f"{mods}-{space}" for mods in ("alt", "alt-shift") for space in "123"]
 )
 LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", *ARROWS]
 AUDIBLE = 300
@@ -52,6 +53,33 @@ def genie(vm):
     vm.key("ctrl-m", rest=0.8)
     vm.key("ctrl-alt-m", rest=1.0)
     vm.key("ctrl-shift-w", rest=0.8)
+
+
+def spaces(vm):
+    vm.key("alt-2", rest=0.2)
+    vm.shot("sliding")
+    time.sleep(0.8)
+    vm.key("4", rest=0.6)
+    vm.key("alt-shift-3", rest=0.9)
+    vm.shot("carried")
+    vm.key("ctrl-left", rest=0.1)
+    vm.key("ctrl-left", rest=0.9)
+    vm.move(400, 215)
+    vm.press()
+    vm.move(520, 300, steps=6)
+    vm.key("alt-2", rest=0.3)
+    vm.move(620, 330, steps=6)
+    vm.release(rest=0.8)
+    vm.move(796, 46)
+    vm.click(rest=1.0)
+    vm.wheel(-1, rest=0.8)
+    vm.wheel(1, rest=0.8)
+    vm.key("4", rest=1.0)
+    vm.key("ctrl-w", rest=0.6)
+    vm.key("1", rest=0.8)
+    vm.key("alt-shift-1", rest=1.0)
+    if vm.serial().count("[wm] space") < 9:
+        return "the desktop did not change its space often enough"
 
 
 def clock(vm):
@@ -164,7 +192,7 @@ def lock(vm):
     vm.unlock()
 
 
-TOUR = [windows, throws, clock, ball, sound, genie, colours, sketch, skies, weather, crowd, lock]
+TOUR = [windows, throws, spaces, clock, ball, sound, genie, colours, sketch, skies, weather, crowd, lock]
 
 
 EVIDENCE = {

@@ -15,6 +15,7 @@ mod dock;
 mod gfx;
 mod input;
 mod mem;
+mod pager;
 mod rng;
 mod scene;
 mod serial;

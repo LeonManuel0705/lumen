@@ -2,19 +2,23 @@ mod genie;
 mod glide;
 mod layout;
 mod snap;
+mod spaces;
 mod window;
 
 use alloc::vec::Vec;
 
 use crate::apps::{AppInput, AppKind};
 use crate::display::Frame;
-use crate::gfx::{Canvas, Damage, Patches};
+use crate::gfx::{Canvas, Damage, Patches, Rect};
 use crate::dock::SLOTS;
 use crate::input::KeyBatch;
 use crate::sound;
 use crate::theme;
 
+pub use spaces::SPACES;
+
 use snap::{Ghost, Zone};
+use spaces::Spaces;
 use window::{Placement, Window};
 
 const TOP_BAR_FLOOR: f32 = 86.0;
@@ -33,6 +37,7 @@ const GENIE_STAGGER: f32 = 0.07;
 const RETREAT_STAGGER: f32 = 0.04;
 const RETREAT_LATEST: f32 = 0.12;
 const WORTH_SPLITTING: i64 = 85;
+const SPACE_NOTES: [i32; SPACES] = [5, 7, 8];
 
 struct Drag {
     id: u32,
@@ -60,6 +65,7 @@ pub struct WindowManager {
     screen: (f32, f32),
     layout_memory: Vec<(u32, Placement, Option<Placement>)>,
     ghost: Ghost,
+    spaces: Spaces,
     title_click: (u32, f32),
     tiles: [[f32; 4]; SLOTS],
     poured: Vec<AppKind>,
@@ -76,6 +82,7 @@ impl WindowManager {
             screen: (width, height),
             layout_memory: Vec::new(),
             ghost: Ghost::new(),
+            spaces: Spaces::new(width),
             title_click: (0, DOUBLE_CLICK_SECONDS),
             tiles,
             poured: Vec::new(),
@@ -110,6 +117,7 @@ impl WindowManager {
 
     pub fn open(&mut self, kind: AppKind, x: f32, y: f32, delay: f32) {
         if let Some(idx) = self.index_of_kind(kind) {
+            self.go_to_space(self.windows[idx].space);
             let mut win = self.windows.remove(idx);
             if win.is_present() {
                 win.lift.nudge(RAISE_KICK);
@@ -130,7 +138,7 @@ impl WindowManager {
             let taken = self
                 .windows
                 .iter()
-                .any(|w| (w.x - x).abs() < 12.0 && (w.y - y).abs() < 12.0);
+                .any(|w| !w.away && (w.x - x).abs() < 12.0 && (w.y - y).abs() < 12.0);
             if !taken {
                 break;
             }
@@ -140,7 +148,8 @@ impl WindowManager {
 
         let x = x.clamp(8.0, (self.screen.0 - width as f32 - 8.0).max(8.0));
         let y = y.clamp(TOP_BAR_FLOOR, (self.screen.1 - height as f32 - 8.0).max(TOP_BAR_FLOOR));
-        let win = Window::new(id, kind, (x, y), self.tiles[kind.slot()], delay);
+        let mut win = Window::new(id, kind, (x, y), self.tiles[kind.slot()], delay);
+        win.space = self.spaces.current();
         if delay == 0.0 {
             sound::open(win.center_x());
         }
@@ -215,16 +224,16 @@ impl WindowManager {
     }
 
     pub fn close_all(&mut self) {
-        self.windows.retain(|w| !w.minimized);
-        for win in self.windows.iter_mut().filter(|w| !w.is_leaving()) {
+        self.windows.retain(|w| !w.minimized || w.away);
+        for win in self.windows.iter_mut().filter(|w| !w.is_leaving() && !w.away) {
             win.begin_close();
         }
     }
 
     pub fn close_others(&mut self) {
         let Some(keep) = self.focused_id() else { return };
-        self.windows.retain(|w| w.id == keep || !w.minimized);
-        for win in self.windows.iter_mut().filter(|w| w.id != keep && !w.is_leaving()) {
+        self.windows.retain(|w| w.id == keep || !w.minimized || w.away);
+        for win in self.windows.iter_mut().filter(|w| w.id != keep && !w.is_leaving() && !w.away) {
             win.begin_close();
         }
     }
@@ -260,7 +269,7 @@ impl WindowManager {
     }
 
     pub fn restore_all(&mut self) {
-        for (step, win) in self.windows.iter_mut().filter(|w| !w.is_leaving() && !w.is_present()).enumerate() {
+        for (step, win) in self.windows.iter_mut().filter(|w| w.is_tucked_away()).enumerate() {
             win.restore(step as f32 * GENIE_STAGGER);
         }
     }
@@ -275,6 +284,51 @@ impl WindowManager {
         for (step, win) in self.windows.iter_mut().filter(|w| w.is_present()).enumerate() {
             win.arrive_again(delay + step as f32 * stagger);
         }
+    }
+
+    pub fn go_to_space(&mut self, space: usize) {
+        if space == self.spaces.current() || space >= SPACES {
+            return;
+        }
+        crate::serial_println!("[wm] space {}", space + 1);
+        self.spaces.go_to(space);
+        sound::chime(SPACE_NOTES[space]);
+        let companion = self.dragging.as_ref().map(|drag| drag.id);
+        self.resizing = None;
+        self.pressing = None;
+        for win in self.windows.iter_mut() {
+            if Some(win.id) == companion {
+                win.space = space;
+                win.carried = true;
+            }
+            if win.away {
+                win.redraw();
+            }
+            win.away = win.space != space;
+        }
+    }
+
+    pub fn step_space(&mut self, by: i32) {
+        let space = (self.spaces.current() as i32 + by).clamp(0, SPACES as i32 - 1);
+        self.go_to_space(space as usize);
+    }
+
+    pub fn carry_to_space(&mut self, space: usize) {
+        let from = self.spaces.current();
+        if space == from || space >= SPACES {
+            return;
+        }
+        if let Some(win) = self.windows.iter_mut().rev().find(|w| w.is_present()) {
+            win.space = space;
+            win.carried = true;
+            win.lift.nudge(RAISE_KICK);
+        }
+        self.go_to_space(space);
+    }
+
+    pub fn space_look(&self) -> (f32, f32, [bool; SPACES]) {
+        let used = core::array::from_fn(|space| self.windows.iter().any(|w| w.space == space && !w.is_leaving()));
+        (self.spaces.position(), self.spaces.haste(), used)
     }
 
     pub fn take_poured(&mut self) -> Option<AppKind> {
@@ -399,7 +453,10 @@ impl WindowManager {
         let from = self.windows.last().map_or([0.0; 4], |w| w.visual());
         self.ghost.update(dt, zone.map(|z| z.area(self.screen)), from);
 
+        self.spaces.step(dt);
         for win in self.windows.iter_mut() {
+            win.carried &= !self.spaces.is_resting();
+            win.shift = if win.carried { 0.0 } else { self.spaces.offset_of(win.space) };
             let focused = Some(win.id) == focused_id;
             sound::set_stage(win.center_x(), if focused { 1.0 } else { 0.0 });
             if win.animate(dt, focused, Some(win.id) == dragging_id) {
@@ -408,7 +465,7 @@ impl WindowManager {
             if win.is_leaving() {
                 continue;
             }
-            if win.minimized {
+            if win.minimized || win.away {
                 win.app.update(dt, &AppInput::IDLE);
                 continue;
             }
@@ -441,7 +498,8 @@ impl WindowManager {
     }
 
     pub fn render_surfaces(&mut self) {
-        for win in self.windows.iter_mut() {
+        let screen = Rect::from_size(0, 0, self.screen.0 as i32, self.screen.1 as i32);
+        for win in self.windows.iter_mut().filter(|w| w.painted().intersects(&screen)) {
             win.refresh();
         }
     }
