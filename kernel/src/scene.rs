@@ -303,10 +303,7 @@ impl Scene {
             }
             match event.key {
                 Key::Escape => self.windows.close_focused(),
-                LOCK_KEY if event.mods.ctrl => {
-                    self.lock_key_down = true;
-                    self.begin_lock();
-                }
+                LOCK_KEY if event.mods.ctrl => self.begin_lock(),
                 Key::Char('w') if event.mods.ctrl && event.mods.alt => self.windows.close_others(),
                 Key::Char('w') if event.mods.ctrl && event.mods.shift => self.windows.close_all(),
                 Key::Char('w') if event.mods.ctrl => self.windows.close_focused(),
@@ -373,9 +370,6 @@ impl Scene {
         self.cursor_y.step(dt);
         let dt = dt * theme::tempo();
 
-        if input.keys.iter().any(|e| !e.pressed && e.key == LOCK_KEY) {
-            self.lock_key_down = false;
-        }
         let click = input.buttons_just_pressed & 0x01 != 0 && self.mode != ShellMode::Locking;
         let held = input.buttons & 0x01 != 0;
         let cursor = (self.cursor_x.current, self.cursor_y.current);
@@ -411,6 +405,10 @@ impl Scene {
             if let Some((x, y)) = self.dock.take_landing() {
                 self.spawn_ripple_sized(x, y, 10.0, 30.0, 0.42);
             }
+        }
+
+        if let Some(event) = input.keys.iter().filter(|e| e.key == LOCK_KEY).last() {
+            self.lock_key_down = event.pressed;
         }
 
         self.clock_entrance.step(dt);

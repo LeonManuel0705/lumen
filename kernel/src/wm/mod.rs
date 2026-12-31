@@ -95,7 +95,9 @@ impl WindowManager {
     }
 
     pub fn drop_drag(&mut self) {
-        self.dragging = None;
+        if let Some(drag) = self.dragging.take() {
+            crate::serial_println!("[wm] window {} dropped", drag.id);
+        }
         self.resizing = None;
         self.pressing = None;
     }
@@ -340,6 +342,7 @@ impl WindowManager {
             let at = (drag.start.0 - drag.grab.0, drag.start.1 - drag.grab.1);
             win.before_snap = Some(Placement { at, ..win.placement() });
             win.glide_into(zone.area(screen), screen);
+            crate::serial_println!("[wm] window {} snapped", win.id);
             return;
         }
         let (vx, vy) = (

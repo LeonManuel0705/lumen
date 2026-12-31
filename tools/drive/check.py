@@ -132,8 +132,7 @@ def crowd(vm):
 
 def lock(vm):
     vm.key("1", rest=0.8)
-    vm.key("alt-h", rest=0.8)
-    vm.move(400, 215)
+    vm.move(640, 235)
     vm.press()
     vm.move(1, 300, steps=10)
     time.sleep(0.6)
@@ -149,13 +148,14 @@ TOUR = [windows, throws, clock, ball, genie, colours, sketch, skies, weather, cr
 
 
 EVIDENCE = {
+    throws: ("snapped",),
     genie: ("minimized", "restored", "closing"),
     colours: ("opened",),
     sketch: ("opened",),
     skies: ("opened",),
     weather: ("opened",),
     crowd: ("opened", "minimized", "restored", "closing"),
-    lock: ("[shell] locking", "[shell] unlocking"),
+    lock: ("dropped", "[shell] locking", "[shell] unlocking"),
 }
 
 
