@@ -110,13 +110,6 @@ impl Ghost {
         }
     }
 
-    pub fn forget(&mut self) {
-        self.glow.current = 0.0;
-        self.glow.velocity = 0.0;
-        self.pane = HIDDEN;
-        self.drawn = HIDDEN;
-    }
-
     pub fn draw<C: Canvas>(&self, canvas: &mut C) {
         let Pane { rect, fill, rim } = self.pane;
         if rect.is_empty() || !rect.intersects(&canvas.clip()) {

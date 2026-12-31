@@ -26,7 +26,6 @@ impl Color {
     pub const LUMEN_GLOW:      Color = Color::rgb(255, 245, 205);
     pub const LUMEN_CARD:      Color = Color::rgba(255, 255, 255, 130);
     pub const LUMEN_INK:       Color = Color::rgb(20, 50, 90);
-    pub const LUMEN_CLOUD:     Color = Color::rgba(255, 255, 255, 230);
 
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b, a: 255 }

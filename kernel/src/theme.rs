@@ -1,13 +1,64 @@
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 
 use crate::gfx::Color;
+use crate::sky::Sky;
 
 pub const AMBER: Color = Color::LUMEN_ACCENT;
+pub const NORMAL_TEMPO: f32 = 1.0;
+pub const NORMAL_BOUNCE: f32 = 0.34;
 
 const EASE_SHARE: i32 = 6;
+const TEMPO_EASE: f32 = 0.12;
+const AUTOMATIC: u8 = u8::MAX;
 
-static ACCENT: AtomicU32 = AtomicU32::new(pack(AMBER));
-static ACCENT_GOAL: AtomicU32 = AtomicU32::new(pack(AMBER));
+struct EasedColor {
+    now: AtomicU32,
+    goal: AtomicU32,
+}
+
+impl EasedColor {
+    const fn new(c: Color) -> Self {
+        Self { now: AtomicU32::new(pack(c)), goal: AtomicU32::new(pack(c)) }
+    }
+
+    fn step(&self) {
+        let (now, goal) = (unpack(self.now.load(Relaxed)), unpack(self.goal.load(Relaxed)));
+        if now == goal {
+            return;
+        }
+        let ease = |from: u8, to: u8| {
+            let gap = to as i32 - from as i32;
+            (from as i32 + (gap + gap.signum() * (EASE_SHARE - 1)) / EASE_SHARE) as u8
+        };
+        let next = Color::rgb(ease(now.r, goal.r), ease(now.g, goal.g), ease(now.b, goal.b));
+        self.now.store(pack(next), Relaxed);
+    }
+}
+
+struct Level(AtomicU32);
+
+impl Level {
+    const fn new(v: f32) -> Self {
+        Self(AtomicU32::new(v.to_bits()))
+    }
+
+    fn get(&self) -> f32 {
+        f32::from_bits(self.0.load(Relaxed))
+    }
+
+    fn set(&self, v: f32) {
+        self.0.store(v.to_bits(), Relaxed);
+    }
+}
+
+static ACCENT: EasedColor = EasedColor::new(AMBER);
+static WALL_INK: EasedColor = EasedColor::new(Color::LUMEN_INK);
+static TEMPO: Level = Level::new(NORMAL_TEMPO);
+static TEMPO_GOAL: Level = Level::new(NORMAL_TEMPO);
+static BOUNCE: Level = Level::new(NORMAL_BOUNCE);
+static SECONDS: AtomicBool = AtomicBool::new(true);
+static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
+static SKY: AtomicU8 = AtomicU8::new(AUTOMATIC);
 
 const fn pack(c: Color) -> u32 {
     (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
@@ -17,29 +68,81 @@ fn unpack(bits: u32) -> Color {
     Color::rgb((bits >> 16) as u8, (bits >> 8) as u8, bits as u8)
 }
 
+pub fn step() {
+    ACCENT.step();
+    WALL_INK.step();
+    let gap = TEMPO_GOAL.get() - TEMPO.get();
+    TEMPO.set(if gap.abs() < 0.005 { TEMPO_GOAL.get() } else { TEMPO.get() + gap * TEMPO_EASE });
+}
+
 pub fn accent() -> Color {
-    unpack(ACCENT.load(Ordering::Relaxed))
+    unpack(ACCENT.now.load(Relaxed))
 }
 
 pub fn accent_goal() -> Color {
-    unpack(ACCENT_GOAL.load(Ordering::Relaxed))
+    unpack(ACCENT.goal.load(Relaxed))
 }
 
 pub fn set_accent(c: Color) {
-    ACCENT_GOAL.store(pack(c), Ordering::Relaxed);
+    ACCENT.goal.store(pack(c), Relaxed);
 }
 
-pub fn step() {
-    let (now, goal) = (accent(), accent_goal());
-    if now == goal {
-        return;
+pub fn wall_ink() -> Color {
+    unpack(WALL_INK.now.load(Relaxed))
+}
+
+pub fn wall_ink_is_easing() -> bool {
+    WALL_INK.now.load(Relaxed) != WALL_INK.goal.load(Relaxed)
+}
+
+pub fn set_wall_ink(c: Color, at_once: bool) {
+    WALL_INK.goal.store(pack(c), Relaxed);
+    if at_once {
+        WALL_INK.now.store(pack(c), Relaxed);
     }
-    let ease = |from: u8, to: u8| {
-        let gap = to as i32 - from as i32;
-        (from as i32 + (gap + gap.signum() * (EASE_SHARE - 1)) / EASE_SHARE) as u8
-    };
-    ACCENT.store(
-        pack(Color::rgb(ease(now.r, goal.r), ease(now.g, goal.g), ease(now.b, goal.b))),
-        Ordering::Relaxed,
-    );
+}
+
+pub fn tempo() -> f32 {
+    TEMPO.get()
+}
+
+pub fn tempo_goal() -> f32 {
+    TEMPO_GOAL.get()
+}
+
+pub fn set_tempo(v: f32) {
+    TEMPO_GOAL.set(v);
+}
+
+pub fn bounce() -> f32 {
+    BOUNCE.get()
+}
+
+pub fn set_bounce(v: f32) {
+    BOUNCE.set(v);
+}
+
+pub fn seconds() -> bool {
+    SECONDS.load(Relaxed)
+}
+
+pub fn set_seconds(on: bool) {
+    SECONDS.store(on, Relaxed);
+}
+
+pub fn twelve_hour() -> bool {
+    TWELVE_HOUR.load(Relaxed)
+}
+
+pub fn set_twelve_hour(on: bool) {
+    TWELVE_HOUR.store(on, Relaxed);
+}
+
+pub fn chosen_sky() -> Option<Sky> {
+    Sky::ALL.get(SKY.load(Relaxed) as usize).copied()
+}
+
+pub fn choose_sky(sky: Option<Sky>) {
+    let index = sky.and_then(|sky| Sky::ALL.iter().position(|s| *s == sky));
+    SKY.store(index.map_or(AUTOMATIC, |i| i as u8), Relaxed);
 }

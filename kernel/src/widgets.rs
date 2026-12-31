@@ -138,7 +138,8 @@ impl RollingClock {
         changed
     }
 
-    pub fn draw<C: Canvas>(&self, fb: &mut C, center_x: i32, baseline: i32, master: f32, pulse: f32) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw<C: Canvas>(&self, fb: &mut C, center_x: i32, baseline: i32, ink: Color, master: f32, pulse: f32) {
         if master <= 0.01 || self.chars[0] == 0 {
             return;
         }
@@ -153,40 +154,49 @@ impl RollingClock {
             let c = self.chars[i] as char;
             if c == ':' {
                 let alpha = (master * (140.0 + 90.0 * pulse)) as u8;
-                glyph_embossed(fb, font, ':', pen, baseline, alpha);
+                glyph_embossed(fb, font, ':', pen, baseline, ink.with_alpha(alpha));
                 pen += colon_adv;
                 continue;
             }
             let centered = |ch: char| pen + (cell - font.glyph(ch).map(|g| g.advance as i32).unwrap_or(cell)) / 2;
             let p = self.anim[i];
             if p >= 1.0 {
-                glyph_embossed(fb, font, c, centered(c), baseline, (master * 235.0) as u8);
+                glyph_embossed(fb, font, c, centered(c), baseline, ink.with_alpha((master * 235.0) as u8));
             } else {
                 let pe = easing::ease_out_quad(p);
                 let prev = self.prev[i] as char;
                 let off_old = (-pe * lift as f32) as i32;
                 let off_new = ((1.0 - pe) * lift as f32) as i32;
-                glyph_embossed(fb, font, prev, centered(prev), baseline + off_old, (master * (1.0 - pe) * 235.0) as u8);
-                glyph_embossed(fb, font, c, centered(c), baseline + off_new, (master * pe * 235.0) as u8);
+                glyph_embossed(fb, font, prev, centered(prev), baseline + off_old, ink.with_alpha((master * (1.0 - pe) * 235.0) as u8));
+                glyph_embossed(fb, font, c, centered(c), baseline + off_new, ink.with_alpha((master * pe * 235.0) as u8));
             }
             pen += cell;
         }
     }
 }
 
-pub fn glyph_embossed<C: Canvas>(fb: &mut C, font: &Font, c: char, x: i32, baseline: i32, alpha: u8) {
-    if alpha < 4 {
+fn emboss(ink: Color) -> Color {
+    let edge = if ink.r > 128 { Color::BLACK } else { Color::WHITE };
+    edge.with_alpha((ink.a as u32 * 70 / 255) as u8)
+}
+
+pub fn glyph_embossed<C: Canvas>(fb: &mut C, font: &Font, c: char, x: i32, baseline: i32, ink: Color) {
+    if ink.a < 4 {
         return;
     }
-    text::draw_char(fb, font, c, x, baseline + 1, Color::WHITE.with_alpha((alpha as u32 * 70 / 255) as u8));
-    text::draw_char(fb, font, c, x, baseline, Color::LUMEN_INK.with_alpha(alpha));
+    text::draw_char(fb, font, c, x, baseline + 1, emboss(ink));
+    text::draw_char(fb, font, c, x, baseline, ink);
 }
 
 pub fn text_embossed<C: Canvas>(fb: &mut C, font: &'static Font, s: &str, center_x: i32, baseline: i32, alpha: u8) {
-    if alpha < 4 {
+    text_tinted(fb, font, s, center_x, baseline, Color::LUMEN_INK.with_alpha(alpha));
+}
+
+pub fn text_tinted<C: Canvas>(fb: &mut C, font: &'static Font, s: &str, center_x: i32, baseline: i32, ink: Color) {
+    if ink.a < 4 {
         return;
     }
     let x = center_x - text::measure(font, s) / 2;
-    text::draw_text(fb, font, s, x, baseline + 1, Color::WHITE.with_alpha((alpha as u32 * 70 / 255) as u8));
-    text::draw_text(fb, font, s, x, baseline, Color::LUMEN_INK.with_alpha(alpha));
+    text::draw_text(fb, font, s, x, baseline + 1, emboss(ink));
+    text::draw_text(fb, font, s, x, baseline, ink);
 }

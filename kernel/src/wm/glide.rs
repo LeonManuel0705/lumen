@@ -1,7 +1,9 @@
-use crate::anim::Spring;
+use crate::anim::{easing, Spring};
+use crate::theme;
 
 const STIFFNESS: f32 = 210.0;
-const DAMPING: f32 = 23.0;
+const FIRM: f32 = 30.0;
+const LOOSE: f32 = 9.0;
 const REST_DISTANCE: f32 = 0.35;
 const REST_SPEED: f32 = 8.0;
 
@@ -13,7 +15,7 @@ pub struct Glide {
 
 impl Glide {
     pub const fn new() -> Self {
-        const AXIS: Spring = Spring::new(0.0, STIFFNESS, DAMPING);
+        const AXIS: Spring = Spring::new(0.0, STIFFNESS, FIRM);
         Self { axes: [AXIS; 4], hold: 0.0, resting: true }
     }
 
@@ -52,8 +54,10 @@ impl Glide {
             self.hold -= dt;
             return;
         }
+        let damping = easing::lerp(FIRM, LOOSE, theme::bounce());
         let mut settled = true;
         for axis in self.axes.iter_mut() {
+            axis.damping = damping;
             axis.step(dt);
             settled &= axis.current.abs() < REST_DISTANCE && axis.velocity.abs() < REST_SPEED;
         }

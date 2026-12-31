@@ -1,6 +1,7 @@
 pub mod ball;
 pub mod clock;
 pub mod colours;
+pub mod settings;
 pub mod sketch;
 
 use alloc::boxed::Box;
@@ -14,6 +15,7 @@ pub enum AppKind {
     Clock,
     Colours,
     Sketch,
+    Settings,
 }
 
 pub struct AppInput<'a> {
@@ -54,6 +56,7 @@ impl AppKind {
             AppKind::Clock => 1,
             AppKind::Colours => 2,
             AppKind::Sketch => 3,
+            AppKind::Settings => 4,
         }
     }
 
@@ -63,6 +66,7 @@ impl AppKind {
             AppKind::Clock => (300, 130),
             AppKind::Colours => (404, 256),
             AppKind::Sketch => (540, 330),
+            AppKind::Settings => (420, 264),
         }
     }
 
@@ -72,6 +76,7 @@ impl AppKind {
             AppKind::Clock => (240, 110),
             AppKind::Colours => (300, 216),
             AppKind::Sketch => (310, 200),
+            AppKind::Settings => (370, 220),
         }
     }
 
@@ -81,6 +86,7 @@ impl AppKind {
             AppKind::Clock => Box::new(clock::ClockApp::new(width, height)),
             AppKind::Colours => Box::new(colours::ColoursApp::new(width, height)),
             AppKind::Sketch => Box::new(sketch::SketchApp::new(width, height)),
+            AppKind::Settings => Box::new(settings::SettingsApp::new(width, height)),
         }
     }
 }

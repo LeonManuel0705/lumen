@@ -28,6 +28,8 @@ const FLING_LIMIT: f32 = 2600.0;
 const FLING_MARGIN: f32 = 12.0;
 const RAISE_KICK: f32 = 12.0;
 const GENIE_STAGGER: f32 = 0.07;
+const RETREAT_STAGGER: f32 = 0.04;
+const RETREAT_LATEST: f32 = 0.12;
 
 struct Drag {
     id: u32,
@@ -245,6 +247,12 @@ impl WindowManager {
         }
     }
 
+    pub fn retreat(&mut self) {
+        for (step, win) in self.windows.iter_mut().rev().filter(|w| w.is_present()).enumerate() {
+            win.retreat((step as f32 * RETREAT_STAGGER).min(RETREAT_LATEST));
+        }
+    }
+
     pub fn arrive_again(&mut self, delay: f32, stagger: f32) {
         for (step, win) in self.windows.iter_mut().filter(|w| w.is_present()).enumerate() {
             win.arrive_again(delay + step as f32 * stagger);
@@ -414,13 +422,6 @@ impl WindowManager {
             }
         }
         self.ghost.damage(into);
-    }
-
-    pub fn forget_damage(&mut self) {
-        for win in self.windows.iter_mut() {
-            win.take_damage();
-        }
-        self.ghost.forget();
     }
 
     pub fn draw(&self, frame: &mut Frame) {

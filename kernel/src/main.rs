@@ -7,6 +7,7 @@ extern crate alloc;
 mod anim;
 mod apps;
 mod arch;
+mod controls;
 mod datefmt;
 mod display;
 mod dock;
@@ -16,6 +17,7 @@ mod mem;
 mod rng;
 mod scene;
 mod serial;
+mod sky;
 mod theme;
 mod widgets;
 mod wm;
@@ -87,11 +89,15 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     );
 
     let (width, height) = display::dimensions().unwrap_or((1280, 720));
-    let mut scene = Scene::new(width, height);
+    let first_sky = sky::Sky::at_hour(day_base / 3600);
+    let mut scene = Scene::new(width, height, first_sky);
     scene.set_clock(day_base);
     scene.set_date(&date_buf[..date_len]);
     serial_println!("[lumen] baking wallpaper and glass cache");
-    display::bake_background(|fb| scene.draw_background(fb));
+    let bake_started = TICKS.load(Ordering::Relaxed);
+    display::bake_now(first_sky);
+    theme::set_wall_ink(first_sky.palette().ink, true);
+    serial_println!("[lumen] baked in {} ticks", TICKS.load(Ordering::Relaxed) - bake_started);
     scene.repaint_everything();
     let mut previous_damage = gfx::Damage::new(width as i32, height as i32);
 

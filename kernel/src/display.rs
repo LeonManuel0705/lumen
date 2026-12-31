@@ -4,11 +4,20 @@ use bootloader_api::info::{FrameBuffer as BootFb, FrameBufferInfo, PixelFormat a
 use spin::Mutex;
 
 use crate::gfx::color::mul255;
+use crate::anim::easing;
+use crate::arch;
 use crate::gfx::framebuffer::decode;
-use crate::gfx::{shapes, Canvas, Color, Damage, Framebuffer, Rect, Surface};
+use crate::gfx::{blur, shapes, Canvas, Color, Damage, Framebuffer, Rect, Surface};
+use crate::sky::Sky;
 
 const GLASS_RADIUS: usize = 16;
 const GLASS_PASSES: usize = 2;
+const PAINT_ROWS: usize = 16;
+const BLUR_ROWS: usize = 16;
+const BLUR_COLUMNS: usize = 24;
+const TINT_PARTS: usize = 4;
+const REVEAL_FRAMES: usize = 40;
+const BAKE_BUDGET_PERCENT: u64 = 55;
 const GLASS_ALPHAS: [u8; 7] = [92, 97, 102, 107, 112, 130, 150];
 
 struct Display {
@@ -19,6 +28,98 @@ struct Display {
     blurred: Vec<u8>,
     check: Vec<u8>,
     planes: Vec<GlassPlane>,
+    glass_boost: u8,
+    oven: Option<Oven>,
+}
+
+#[derive(Copy, Clone)]
+enum Stage {
+    Paint(usize),
+    BlurRows(usize, usize),
+    BlurColumns(usize, usize),
+    Tint(usize, usize),
+    Reveal(usize),
+}
+
+struct Oven {
+    sky: Sky,
+    background: Vec<u8>,
+    blurred: Vec<u8>,
+    planes: Vec<GlassPlane>,
+    stage: Stage,
+}
+
+impl Oven {
+    fn new(sky: Sky, len: usize) -> Self {
+        let planes = GLASS_ALPHAS
+            .iter()
+            .map(|alpha| GlassPlane { tint: Color::LUMEN_CARD.with_alpha(*alpha), pixels: vec![0; len] })
+            .collect();
+        Self { sky, background: vec![0; len], blurred: vec![0; len], planes, stage: Stage::Paint(0) }
+    }
+
+    fn is_ready(&self) -> bool {
+        matches!(self.stage, Stage::Reveal(_))
+    }
+
+    fn bake_slice(&mut self, info: FrameBufferInfo) {
+        self.stage = match self.stage {
+            Stage::Paint(row) => {
+                let mut fb = Framebuffer::from_raw(&mut self.background, info);
+                let end = (row + PAINT_ROWS).min(fb.height());
+                fb.set_clip(Rect::new(0, row as i32, info.width as i32, end as i32));
+                self.sky.draw(&mut fb);
+                if end < fb.height() {
+                    Stage::Paint(end)
+                } else {
+                    self.blurred.copy_from_slice(&self.background);
+                    Stage::BlurRows(0, 0)
+                }
+            }
+            Stage::BlurRows(pass, row) => {
+                let mut fb = Framebuffer::from_raw(&mut self.blurred, info);
+                let end = (row + BLUR_ROWS).min(fb.height());
+                blur::blur_rows(&mut fb, row..end, GLASS_RADIUS);
+                if end < fb.height() { Stage::BlurRows(pass, end) } else { Stage::BlurColumns(pass, 0) }
+            }
+            Stage::BlurColumns(pass, column) => {
+                let mut fb = Framebuffer::from_raw(&mut self.blurred, info);
+                let end = (column + BLUR_COLUMNS).min(fb.width());
+                blur::blur_columns(&mut fb, column..end, GLASS_RADIUS);
+                if end < fb.width() {
+                    Stage::BlurColumns(pass, end)
+                } else if pass + 1 < GLASS_PASSES {
+                    Stage::BlurRows(pass + 1, 0)
+                } else {
+                    Stage::Tint(0, 0)
+                }
+            }
+            Stage::Tint(index, part) => {
+                let stride = info.stride * info.bytes_per_pixel;
+                let rows = self.blurred.len() / stride.max(1);
+                let (from, to) = (rows * part / TINT_PARTS * stride, rows * (part + 1) / TINT_PARTS * stride);
+                let plane = &mut self.planes[index];
+                let tint = boosted(plane.tint, self.sky.palette().glass_boost);
+                TintTable::new(tint, info.pixel_format).apply(
+                    &self.blurred[from..to],
+                    &mut plane.pixels[from..to],
+                    info.bytes_per_pixel,
+                );
+                if part + 1 < TINT_PARTS {
+                    Stage::Tint(index, part + 1)
+                } else if index + 1 < self.planes.len() {
+                    Stage::Tint(index + 1, 0)
+                } else {
+                    Stage::Reveal(0)
+                }
+            }
+            ready => ready,
+        };
+    }
+}
+
+fn boosted(tint: Color, boost: u8) -> Color {
+    tint.with_alpha(tint.a.saturating_add(boost))
 }
 
 unsafe impl Send for Display {}
@@ -35,6 +136,7 @@ pub struct Frame<'a> {
     blurred: Framebuffer<'a>,
     planes: &'a [GlassPlane],
     stride: usize,
+    glass_boost: u8,
 }
 
 impl Frame<'_> {
@@ -67,6 +169,7 @@ impl Frame<'_> {
 
         let planes = self.planes;
         let plane = planes.iter().find(|p| opacity == 255 && p.tint == tint);
+        let tint = boosted(tint, self.glass_boost);
         let lut = plane.is_none().then(|| TintTable::new(tint, self.target.format()));
         let faded = lut.as_ref().filter(|_| opacity < 255).map(|lut| lut.faded(opacity));
         let bpp = self.target.bytes_per_pixel();
@@ -263,6 +366,8 @@ pub fn init(fb: &'static mut BootFb) {
         blurred: vec![0; len],
         check: vec![0; len],
         planes: Vec::new(),
+        glass_boost: 0,
+        oven: None,
     });
     crate::serial_println!(
         "[display] {} KiB of buffers on the heap ({} bytes per frame)",
@@ -312,6 +417,7 @@ pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {
             blurred: Framebuffer::from_raw(&mut display.blurred, info),
             planes: &display.planes,
             stride,
+            glass_boost: display.glass_boost,
         };
         f(&mut frame);
     }
@@ -325,31 +431,66 @@ pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {
     None
 }
 
-pub fn bake_background<F: FnOnce(&mut Framebuffer)>(f: F) {
+pub fn bake_now(sky: Sky) {
     let mut guard = DISPLAY.lock();
-    let display = match guard.as_mut() {
-        Some(d) => d,
-        None => return,
-    };
-    let info = display.info;
-    {
-        let mut fb = Framebuffer::from_raw(&mut display.background, info);
-        f(&mut fb);
+    let Some(display) = guard.as_mut() else { return };
+    let mut oven = Oven::new(sky, display.back.len());
+    while !oven.is_ready() {
+        oven.bake_slice(display.info);
     }
-    display.blurred.copy_from_slice(&display.background);
-    let mut blurred = Framebuffer::from_raw(&mut display.blurred, info);
-    let (w, h) = (blurred.width() as i32, blurred.height() as i32);
-    crate::gfx::blur::box_blur_region(&mut blurred, 0, 0, w, h, GLASS_RADIUS, GLASS_PASSES);
+    display.background = oven.background;
+    display.blurred = oven.blurred;
+    display.planes = oven.planes;
+    display.glass_boost = sky.palette().glass_boost;
+}
 
-    let len = display.blurred.len();
-    display.planes.resize_with(GLASS_ALPHAS.len(), || GlassPlane {
-        tint: Color::TRANSPARENT,
-        pixels: vec![0; len],
-    });
-    for (plane, alpha) in display.planes.iter_mut().zip(GLASS_ALPHAS) {
-        plane.tint = Color::LUMEN_CARD.with_alpha(alpha);
-        TintTable::new(plane.tint, info.pixel_format).apply(&display.blurred, &mut plane.pixels, info.bytes_per_pixel);
+pub fn begin_baking(sky: Sky) {
+    if let Some(display) = DISPLAY.lock().as_mut() {
+        display.oven = Some(Oven::new(sky, display.back.len()));
     }
+}
+
+pub fn keep_baking() -> Option<Rect> {
+    let mut guard = DISPLAY.lock();
+    let display = guard.as_mut()?;
+    let info = display.info;
+    let oven = display.oven.as_mut()?;
+
+    let started = arch::cycles();
+    let budget = arch::cycles_per_tick() * BAKE_BUDGET_PERCENT / 100;
+    while !oven.is_ready() {
+        oven.bake_slice(info);
+        if arch::cycles() - started > budget {
+            return None;
+        }
+    }
+    let Stage::Reveal(frame) = oven.stage else { return None };
+
+    let stride = info.stride * info.bytes_per_pixel;
+    let rows = display.back.len() / stride.max(1);
+    let edge = |frame: usize| {
+        let t = easing::ease_in_out_cubic(frame as f32 / REVEAL_FRAMES as f32);
+        ((rows as f32 * t) as usize).min(rows)
+    };
+    let (from, to) = (edge(frame), edge(frame + 1));
+    let band = from * stride..to * stride;
+    display.background[band.clone()].copy_from_slice(&oven.background[band.clone()]);
+    display.blurred[band.clone()].copy_from_slice(&oven.blurred[band.clone()]);
+    for (plane, fresh) in display.planes.iter_mut().zip(&oven.planes) {
+        plane.pixels[band.clone()].copy_from_slice(&fresh.pixels[band.clone()]);
+    }
+    if frame + 1 < REVEAL_FRAMES {
+        oven.stage = Stage::Reveal(frame + 1);
+        Some(Rect::new(0, from as i32, info.width as i32, to as i32))
+    } else {
+        display.glass_boost = oven.sky.palette().glass_boost;
+        display.oven = None;
+        Some(Rect::new(0, 0, info.width as i32, rows as i32))
+    }
+}
+
+pub fn is_baking() -> bool {
+    DISPLAY.lock().as_ref().is_some_and(|d| d.oven.is_some())
 }
 
 pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
@@ -386,6 +527,7 @@ pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
                 blurred: Framebuffer::from_raw(&mut display.blurred, info),
                 planes: &display.planes,
                 stride,
+                glass_boost: display.glass_boost,
             };
             f(&mut frame);
         }

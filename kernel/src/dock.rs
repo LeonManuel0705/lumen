@@ -34,7 +34,7 @@ const APPS: [Option<AppKind>; SLOTS] = [
     Some(AppKind::Clock),
     Some(AppKind::Colours),
     Some(AppKind::Sketch),
-    None,
+    Some(AppKind::Settings),
     None,
 ];
 
@@ -43,7 +43,7 @@ const LABELS: [&str; SLOTS] = [
     "Uhr",
     "Farben",
     "Skizze",
-    "Einstellungen · bald",
+    "Einstellungen",
     "Wetter · bald",
 ];
 
@@ -230,6 +230,18 @@ impl Dock {
 
     pub fn set_presence(&mut self, t: f32) {
         self.presence = t.clamp(0.0, 1.0);
+    }
+
+    pub fn vanish(&mut self) {
+        self.presence = 0.0;
+        self.panel_vis = PanelVisual::default();
+        self.panel_drawn = self.panel_vis;
+        self.tip_vis = TipVisual::default();
+        self.tip_drawn = self.tip_vis;
+        for slot in self.slots.iter_mut() {
+            slot.vis = SlotVisual::default();
+            slot.drawn = slot.vis;
+        }
     }
 
     pub fn begin_entrance(&mut self) {
@@ -467,7 +479,7 @@ impl Dock {
             let home = self.home_cx(i);
             let s = &mut self.slots[i];
             let te = s.entrance.t();
-            let alpha = qu(easing::ease_out_quad(te) * 255.0);
+            let alpha = qu(easing::ease_out_quad(te) * self.presence * 255.0);
             if alpha == 0 {
                 s.vis = SlotVisual::default();
                 continue;
@@ -580,14 +592,6 @@ impl Dock {
         if !r.is_empty() {
             into.add(r);
         }
-    }
-
-    pub fn forget(&mut self) {
-        self.panel_drawn = self.panel_vis;
-        for slot in self.slots.iter_mut() {
-            slot.drawn = slot.vis;
-        }
-        self.tip_drawn = self.tip_vis;
     }
 
     pub fn draw_panel(&self, frame: &mut Frame) {

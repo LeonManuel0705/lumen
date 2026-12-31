@@ -57,6 +57,13 @@ latency all become kernel concerns.
   the squash, a pill under an icon exists only while its window does, and the slots whose
   apps are not built yet say so before the click and shake their head after it
 
+**Sky**
+
+* Four wallpapers painted from the same primitives: morning, day, evening, and a night with
+  stars and a moon. Left alone, the sky follows the clock
+* A new sky is painted, blurred and tinted in slices between frames, then rolls in from the
+  top, so changing it never stalls the desktop
+
 **Animation**
 
 * Critically damped spring integrator with configurable stiffness and damping
@@ -81,6 +88,8 @@ latency all become kernel concerns.
   the accent of the whole desktop: the cursor, the ripples and the ball take it on live
 * Skizze, a sketchpad with a brush that thins out as it speeds up. Strokes are kept as points,
   so an undo runs the last one backwards and clearing the page lets the drawing fall off it
+* Einstellungen, with springy sliders and switches for the sky, the tempo of every animation,
+  how loose the windows hang on their springs, and the clock in the top bar
 
 ## Run it
 
@@ -157,6 +166,9 @@ window comes back from its dock icon.
 | Left, Right in Skizze | Change the ink; the last dot is the accent from Farben |
 | Z, Backspace in Skizze | Unwind the last stroke, or bring a cleared page back |
 | C in Skizze | Let the drawing fall off the page |
+| Up, Down in Einstellungen | Walk the rows |
+| Left, Right, Space in Einstellungen | Change the sky, move a slider, flip a switch |
+| Wheel in Einstellungen | Move the slider under the cursor |
 | Click in Ball | Throw the ball away from the cursor |
 | Wheel in Ball | Juggle the ball up and down |
 | Space, Up | Make the ball jump |
@@ -207,6 +219,9 @@ window comes back from its dock icon.
 | `kernel/src/mem/` | Frame allocator, page mapping, heap allocator |
 | `kernel/src/display.rs` | Frame composition, the glass planes and the compositor self-test |
 | `kernel/src/scene.rs` | The shell: lock screen, unlock, cursor, ripples and keyboard shortcuts |
+| `kernel/src/sky.rs` | The four skies and which hour gets which |
+| `kernel/src/theme.rs` | Settings shared by the whole desktop: accent, tempo, springiness, clock |
+| `kernel/src/controls.rs` | Slider and switch |
 | `kernel/src/dock.rs` | The dock: magnification, launch physics and tooltips |
 | `kernel/src/widgets.rs` | The rolling clock and embossed text shared by the lock screen, top bar and Uhr |
 | `kernel/src/wm/` | Window compositor |

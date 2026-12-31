@@ -14,6 +14,7 @@ pub const CORNER: i32 = 20;
 pub const CONTENT_INSET: i32 = 8;
 const OPEN_SECONDS: f32 = 0.42;
 const CLOSE_SECONDS: f32 = 0.24;
+const RETREAT_SECONDS: f32 = 0.3;
 const CLOSE_DOT: i32 = 11;
 const DOT_GAP: i32 = 30;
 const GRIP_SIZE: f32 = 26.0;
@@ -50,6 +51,7 @@ pub struct Window {
     tile: [f32; 4],
     open: Tween,
     closing: Option<Tween>,
+    retreat: Option<Tween>,
     genie: Option<Genie>,
     doomed: bool,
     focus: Spring,
@@ -81,6 +83,7 @@ impl Window {
             tile,
             open: Tween::new(OPEN_SECONDS, delay),
             closing: None,
+            retreat: None,
             genie: None,
             doomed: false,
             focus: Spring::new(0.0, 240.0, 28.0),
@@ -111,7 +114,7 @@ impl Window {
         let t = self.open.t();
         let scale = 0.86 + 0.14 * easing::ease_out_back(t);
         let opacity = easing::ease_out_quad(t);
-        let Some(leave) = self.closing.as_ref() else {
+        let Some(leave) = self.closing.as_ref().or(self.retreat.as_ref()) else {
             return (scale, (opacity * 255.0) as u8);
         };
         let c = leave.t();
@@ -155,7 +158,12 @@ impl Window {
         self.closing.as_ref().is_some_and(|c| c.is_done()) || (self.doomed && self.minimized)
     }
 
+    pub fn retreat(&mut self, delay: f32) {
+        self.retreat = Some(Tween::new(RETREAT_SECONDS, delay));
+    }
+
     pub fn arrive_again(&mut self, delay: f32) {
+        self.retreat = None;
         self.open = Tween::new(OPEN_SECONDS, delay);
     }
 
@@ -340,6 +348,7 @@ impl Window {
             || !self.lift.is_resting()
             || !self.focus.is_resting()
             || self.closing.is_some()
+            || self.retreat.is_some()
             || self.genie.is_some();
 
         self.open.step(dt);
@@ -352,7 +361,7 @@ impl Window {
         if self.focus.is_settled(0.01) {
             self.focus.rest();
         }
-        if let Some(leave) = self.closing.as_mut() {
+        for leave in [&mut self.closing, &mut self.retreat].into_iter().flatten() {
             leave.step(dt);
         }
         if let Some(genie) = self.genie.as_mut() {

@@ -1,5 +1,5 @@
 use crate::anim::Spring;
-use crate::gfx::{font_data, Canvas, Rect, Surface};
+use crate::gfx::{font_data, Canvas, Color, Rect, Surface};
 use crate::input::Key;
 use crate::widgets::{self, RollingClock};
 
@@ -165,7 +165,7 @@ impl App for ClockApp {
         let pulse = if self.beating { 4.0 * self.phase * (1.0 - self.phase) } else { 0.0 };
         let reach = self.clock.digit_height() as f32 * 0.3;
         let rise = self.hop.current.clamp(-reach, reach) as i32;
-        self.clock.draw(surface, cx, baseline + rise, self.dim.current.clamp(0.0, 1.0), pulse);
+        self.clock.draw(surface, cx, baseline + rise, Color::LUMEN_INK, self.dim.current.clamp(0.0, 1.0), pulse);
         if self.caption_hidden {
             return;
         }

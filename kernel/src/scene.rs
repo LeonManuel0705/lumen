@@ -1,9 +1,10 @@
 use crate::anim::{easing, Spring, Tween};
 use crate::apps::AppKind;
-use crate::display::Frame;
+use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
-use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Framebuffer, Rect};
+use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
 use crate::input::{Key, KeyBatch, Snapshot};
+use crate::sky::Sky;
 use crate::theme;
 use crate::widgets::{self, RollingClock};
 use crate::wm::WindowManager;
@@ -13,11 +14,12 @@ enum ShellMode {
     Locked,
     Unlocking,
     Desktop,
+    Locking,
 }
 
-const FLOOR_FROM_BOTTOM: f32 = 110.0;
 const MAX_RIPPLES: usize = 8;
-const LOCK_RISE: i32 = 26;
+const LOCK_SECONDS: f32 = 0.45;
+const TOP_BAR_LIFT: f32 = 22.0;
 const RIPPLE_LIFETIME: f32 = 0.95;
 
 #[derive(Copy, Clone)]
@@ -39,8 +41,8 @@ pub struct Scene {
     width: f32,
     height: f32,
     clock_phase: f32,
-    sun_x: f32,
-    sun_y: f32,
+    sky: Sky,
+    hour: u32,
     cursor_target_x: f32,
     cursor_target_y: f32,
     cursor_x: Spring,
@@ -53,6 +55,7 @@ pub struct Scene {
     clock_entrance: Tween,
     lock_entrance: Tween,
     unlock: Tween,
+    lock: Tween,
     date_buf: [u8; 48],
     date_len: usize,
     windows: WindowManager,
@@ -65,7 +68,7 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn new(width: usize, height: usize) -> Self {
+    pub fn new(width: usize, height: usize, sky: Sky) -> Self {
         let w = width as f32;
         let h = height as f32;
         let mid_x = w * 0.5;
@@ -75,8 +78,8 @@ impl Scene {
             width: w,
             height: h,
             clock_phase: 0.0,
-            sun_x: w - w * 0.18,
-            sun_y: h * 0.22,
+            sky,
+            hour: 0,
             cursor_target_x: mid_x,
             cursor_target_y: mid_y,
             cursor_x: Spring::new(mid_x, 8000.0, 200.0),
@@ -89,6 +92,7 @@ impl Scene {
             clock_entrance: Tween::new(0.7, 0.35),
             lock_entrance: Tween::new(0.8, 0.3),
             unlock: Tween::new(0.55, 0.0),
+            lock: Tween::new(LOCK_SECONDS, 0.0),
             date_buf: [0; 48],
             date_len: 0,
             windows: WindowManager::new(w, h, dock.tiles()),
@@ -106,9 +110,38 @@ impl Scene {
             self.windows.render_surfaces();
         }
         self.collect_damage();
+        self.follow_sky();
         let out = self.damage;
         self.damage.clear();
         out
+    }
+
+    fn follow_sky(&mut self) {
+        if let Some(band) = display::keep_baking() {
+            self.damage.add(band);
+        }
+        let wanted = theme::chosen_sky().unwrap_or(Sky::at_hour(self.hour));
+        if wanted != self.sky && !display::is_baking() {
+            self.sky = wanted;
+            theme::set_wall_ink(wanted.palette().ink, false);
+            display::begin_baking(wanted);
+        }
+    }
+
+    fn follow_clock_settings(&mut self) {
+        if self.top_clock.shows_seconds() != theme::seconds() {
+            self.top_clock.toggle_seconds();
+            self.repaint_top_bar();
+        }
+        if self.top_clock.is_twelve_hour() != theme::twelve_hour() {
+            self.top_clock.toggle_twelve_hour();
+            self.big_clock.toggle_twelve_hour();
+        }
+    }
+
+    fn repaint_top_bar(&mut self) {
+        let (x, y, w, h) = self.top_bar_rect();
+        self.damage.add(Rect::from_size(x, y, w, h));
     }
 
     pub fn repaint_everything(&mut self) {
@@ -129,33 +162,53 @@ impl Scene {
         self.top_clock.changed_rect(bx + bw / 2, baseline)
     }
 
-    fn lock_rects(&self) -> (Rect, Rect, Rect) {
+    fn lock_slide(&self) -> f32 {
+        if self.mode == ShellMode::Unlocking { self.unlock.t() } else { 0.0 }
+    }
+
+    fn lock_baselines(&self) -> (i32, i32) {
+        let rise = ((1.0 - easing::ease_out_back(self.lock_entrance.t())) * 24.0) as i32;
+        let slide = (easing::ease_in_quad(self.lock_slide()) * self.height * 0.45) as i32;
+        ((self.height * 0.382) as i32 + rise - slide, (self.height - 110.0) as i32 - slide / 3)
+    }
+
+    fn damage_lock(&mut self, moving: bool) {
         let cx = (self.width * 0.5) as i32;
-        let baseline = (self.height * 0.382) as i32;
-        let clock = if self.lock_entrance.t() < 1.0 {
-            self.big_clock
-                .full_rect(cx, baseline)
-                .union(&self.big_clock.full_rect(cx, baseline + LOCK_RISE))
+        let (baseline, hint_y) = self.lock_baselines();
+        let moving = moving || self.lock_entrance.t() < 1.0 || theme::wall_ink_is_easing();
+        self.damage.add(if moving {
+            self.big_clock.full_rect(cx, baseline)
         } else {
             self.big_clock.changed_rect(cx, baseline)
-        };
+        });
+        self.damage.add(Rect::new(cx - 300, hint_y - 32, cx + 300, hint_y + 16));
+        if moving || self.date_dirty {
+            let font = &font_data::FONT_UI;
+            let half = self.date_len as i32 * 12 + 24;
+            let top = baseline + 66 - font.ascent as i32 - 4;
+            self.damage.add(Rect::new(cx - half, top, cx + half, baseline + 66 - font.descent as i32 + 4));
+            self.date_dirty = false;
+        }
+    }
 
-        let font = &font_data::FONT_UI;
-        let date_half = self.date_len as i32 * 12 + 24;
-        let date_top = baseline + 66 - font.ascent as i32 - 4;
-        let date = Rect::new(
-            cx - date_half,
-            date_top,
-            cx + date_half,
-            baseline + LOCK_RISE + 66 - font.descent as i32 + 4,
-        );
+    fn damage_desktop(&mut self) {
+        if self.mode != ShellMode::Desktop || self.clock_entrance.t() < 1.0 {
+            let (x, y, w, h) = self.top_bar_rect();
+            let y = y - self.top_bar_lift();
+            self.damage.add(Rect::from_size(x, y, w, h).union(&shapes::shadow_bounds(x, y, w, h)));
+        } else {
+            self.damage.add(self.top_clock_rect());
+        }
+        self.windows.damage_into(&mut self.damage);
+        self.dock.damage(&mut self.damage);
+    }
 
-        let hint_y = (self.height - 110.0) as i32;
-        let hint = Rect::new(cx - 300, hint_y - 32, cx + 300, hint_y + 16);
-        (clock, date, hint)
+    fn top_bar_lift(&self) -> i32 {
+        ((1.0 - self.chrome_t()) * TOP_BAR_LIFT) as i32
     }
 
     pub fn set_clock(&mut self, day_seconds: u32) {
+        self.hour = day_seconds / 3600;
         self.top_clock.set(day_seconds);
         self.big_clock.set(day_seconds);
         self.windows.set_clock(day_seconds);
@@ -171,11 +224,15 @@ impl Scene {
     }
 
     fn begin_lock(&mut self) {
-        self.mode = ShellMode::Locked;
+        if self.mode != ShellMode::Desktop {
+            return;
+        }
+        self.mode = ShellMode::Locking;
+        self.lock.restart();
         self.lock_entrance.restart();
         self.windows.drop_drag();
+        self.windows.retreat();
         self.date_dirty = true;
-        self.damage.mark_all();
     }
 
     fn begin_unlock(&mut self) {
@@ -290,6 +347,7 @@ impl Scene {
 
     pub fn update(&mut self, dt: f32, input: &Snapshot) {
         theme::step();
+        self.follow_clock_settings();
         self.clock_phase += dt;
         if self.clock_phase >= 1.0 {
             self.clock_phase -= 1.0;
@@ -301,8 +359,9 @@ impl Scene {
         self.cursor_y.set_target(self.cursor_target_y);
         self.cursor_x.step(dt);
         self.cursor_y.step(dt);
+        let dt = dt * theme::tempo();
 
-        let click = input.buttons_just_pressed & 0x01 != 0;
+        let click = input.buttons_just_pressed & 0x01 != 0 && self.mode != ShellMode::Locking;
         let held = input.buttons & 0x01 != 0;
         let cursor = (self.cursor_x.current, self.cursor_y.current);
 
@@ -325,7 +384,11 @@ impl Scene {
             if click && !taken && self.chrome_hit(cursor.0, cursor.1) {
                 taken = true;
             }
-            let for_apps = self.handle_shortcuts(&input.keys);
+            let for_apps = if self.mode == ShellMode::Locking {
+                KeyBatch::EMPTY
+            } else {
+                self.handle_shortcuts(&input.keys)
+            };
             self.windows.update(dt, cursor, click && !taken, held, input.wheel, &for_apps);
             while let Some(kind) = self.windows.take_poured() {
                 self.dock.swallow(kind.slot());
@@ -336,8 +399,15 @@ impl Scene {
         }
 
         self.clock_entrance.step(dt);
-        if self.mode == ShellMode::Locked {
+        if self.mode == ShellMode::Locked || self.mode == ShellMode::Locking {
             self.lock_entrance.step(dt);
+        }
+        if self.mode == ShellMode::Locking {
+            self.lock.step(dt);
+            if self.lock.is_done() {
+                self.mode = ShellMode::Locked;
+                self.dock.vanish();
+            }
         }
         if self.mode == ShellMode::Unlocking {
             self.unlock.step(dt);
@@ -379,31 +449,12 @@ impl Scene {
         }
 
         match self.mode {
-            ShellMode::Unlocking => self.damage.mark_all(),
-            ShellMode::Locked => {
-                let (clock, date, hint) = self.lock_rects();
-                self.damage.add(clock);
-                self.damage.add(hint);
-                if self.lock_entrance.t() < 1.0 || self.date_dirty {
-                    self.damage.add(date);
-                    self.date_dirty = false;
-                }
+            ShellMode::Locked => self.damage_lock(false),
+            ShellMode::Desktop => self.damage_desktop(),
+            ShellMode::Unlocking | ShellMode::Locking => {
+                self.damage_lock(true);
+                self.damage_desktop();
             }
-            ShellMode::Desktop => {
-                if self.clock_entrance.t() < 1.0 {
-                    let (bx, by, bw, bh) = self.top_bar_rect();
-                    self.damage
-                        .add(Rect::from_size(bx, by, bw, bh).union(&shapes::shadow_bounds(bx, by, bw, bh)));
-                } else {
-                    self.damage.add(self.top_clock_rect());
-                }
-                self.windows.damage_into(&mut self.damage);
-                self.dock.damage(&mut self.damage);
-            }
-        }
-        if self.mode != ShellMode::Desktop {
-            self.windows.forget_damage();
-            self.dock.forget();
         }
     }
 
@@ -414,30 +465,6 @@ impl Scene {
     fn spawn_ripple_sized(&mut self, x: f32, y: f32, start_r: f32, grow: f32, life: f32) {
         self.ripples[self.next_ripple] = Ripple { x, y, age: 0.0, alive: true, start_r, grow, life };
         self.next_ripple = (self.next_ripple + 1) % MAX_RIPPLES;
-    }
-
-    pub fn draw_background(&self, fb: &mut Framebuffer) {
-        shapes::vertical_gradient(fb, Color::LUMEN_BG_TOP, Color::LUMEN_BG_MID, Color::LUMEN_BG_BOTTOM);
-
-        shapes::radial_glow(fb, self.sun_x as i32, self.sun_y as i32, 240, Color::LUMEN_GLOW.with_alpha(160), 0);
-        shapes::radial_glow(fb, self.sun_x as i32, self.sun_y as i32, 95,  Color::LUMEN_ACCENT.with_alpha(220), 0);
-
-        let w = self.width as i32;
-        let h = self.height as i32;
-        let clouds = [
-            (w * 1 / 8,  h * 3 / 16, 18),
-            (w * 4 / 7,  h * 5 / 16, 14),
-            (w * 2 / 5,  h * 1 / 7,  20),
-            (w * 11 / 12, h * 8 / 15, 12),
-            (w / 14,      h * 5 / 8,  16),
-        ];
-        for (cx, cy, scale) in clouds {
-            shapes::cloud(fb, cx, cy, scale, Color::LUMEN_CLOUD.with_alpha(180));
-        }
-
-        let floor_y = (self.height - FLOOR_FROM_BOTTOM) as i32;
-        shapes::fill_rect(fb, 0, floor_y, w, h - floor_y, Color::rgba(255, 255, 255, 70));
-        shapes::fill_rect(fb, 0, floor_y, w, 1, Color::rgba(255, 255, 255, 200));
     }
 
     fn top_bar_rect(&self) -> (i32, i32, i32, i32) {
@@ -453,6 +480,7 @@ impl Scene {
             ShellMode::Locked => 0.0,
             ShellMode::Unlocking => easing::ease_out_quad(self.unlock.t()),
             ShellMode::Desktop => 1.0,
+            ShellMode::Locking => 1.0 - easing::ease_in_out_cubic(self.lock.t()),
         }
     }
 
@@ -465,7 +493,7 @@ impl Scene {
         let clip = frame.clip();
 
         let (bx, by, bw, bh) = self.top_bar_rect();
-        let bar_lift = ((1.0 - t) * 22.0) as i32;
+        let bar_lift = self.top_bar_lift();
         if Rect::from_size(bx, by - bar_lift, bw, bh)
             .union(&shapes::shadow_bounds(bx, by - bar_lift, bw, bh))
             .intersects(&clip)
@@ -482,37 +510,35 @@ impl Scene {
             return;
         }
         let (bx, by, bw, bh) = self.top_bar_rect();
-        let master = easing::ease_out_quad(t_in);
-        let rise = ((1.0 - easing::ease_out_back(t_in)) * 14.0) as i32;
+        let master = easing::ease_out_quad(t_in) * if self.mode == ShellMode::Locking { self.chrome_t() } else { 1.0 };
+        let rise = ((1.0 - easing::ease_out_back(t_in)) * 14.0) as i32
+            - if self.mode == ShellMode::Locking { self.top_bar_lift() } else { 0 };
         let baseline = by + (bh + self.top_clock.digit_height()) / 2 + rise;
         let pulse = 4.0 * self.clock_phase * (1.0 - self.clock_phase);
-        self.top_clock.draw(fb, bx + bw / 2, baseline, master, pulse);
+        self.top_clock.draw(fb, bx + bw / 2, baseline, Color::LUMEN_INK, master, pulse);
     }
 
     fn draw_lock<C: Canvas>(&self, fb: &mut C) {
         let t_in = self.lock_entrance.t();
-        let t_out = self.unlock.t();
-        let master = easing::ease_out_quad(t_in) * (1.0 - t_out);
+        let master = easing::ease_out_quad(t_in) * (1.0 - self.lock_slide());
         if master <= 0.01 {
             return;
         }
-        let rise = ((1.0 - easing::ease_out_back(t_in)) * 24.0) as i32;
-        let slide = (easing::ease_in_quad(t_out) * self.height * 0.45) as i32;
         let cx = (self.width * 0.5) as i32;
-        let big_baseline = (self.height * 0.382) as i32 + rise - slide;
+        let (big_baseline, hint_y) = self.lock_baselines();
         let pulse = 4.0 * self.clock_phase * (1.0 - self.clock_phase);
 
-        self.big_clock.draw(fb, cx, big_baseline, master, pulse);
+        let ink = theme::wall_ink();
+        self.big_clock.draw(fb, cx, big_baseline, ink, master, pulse);
 
         if self.date_len > 0 {
             if let Ok(date) = core::str::from_utf8(&self.date_buf[..self.date_len]) {
-                widgets::text_embossed(fb, &font_data::FONT_UI, date, cx, big_baseline + 66, (master * 220.0) as u8);
+                widgets::text_tinted(fb, &font_data::FONT_UI, date, cx, big_baseline + 66, ink.with_alpha((master * 220.0) as u8));
             }
         }
 
         let hint_alpha = master * (110.0 + 70.0 * pulse);
-        let hint_y = (self.height - 110.0) as i32 - slide / 3;
-        widgets::text_embossed(fb, &font_data::FONT_UI, "Leertaste oder Klick zum Entsperren", cx, hint_y, hint_alpha as u8);
+        widgets::text_tinted(fb, &font_data::FONT_UI, "Leertaste oder Klick zum Entsperren", cx, hint_y, ink.with_alpha(hint_alpha as u8));
     }
 
     pub fn draw(&self, fb: &mut Frame) {
