@@ -304,6 +304,15 @@ impl Window {
         Rect::from_size(x, y, w, h).union(&shapes::shadow_bounds(x, y, w, h))
     }
 
+    pub fn solid_parts(&self) -> [Rect; 2] {
+        if self.minimized || self.genie.is_some() || self.presentation().1 < 255 {
+            return [Rect::EMPTY; 2];
+        }
+        let (x, y, w, h) = self.frame_rect();
+        let r = (CORNER as f32 * self.scale()) as i32 + 1;
+        [Rect::from_size(x, y + r, w, h - r * 2), Rect::from_size(x + r, y, w - r * 2, h)]
+    }
+
     pub fn place(&mut self, x: f32, y: f32, screen: (f32, f32)) {
         let max_x = (screen.0 - self.width as f32 * 0.4).max(0.0);
         let max_y = (screen.1 - TITLE_BAR as f32 - 8.0).max(TOP_BAR_FLOOR);

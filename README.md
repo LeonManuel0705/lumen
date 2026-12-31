@@ -289,17 +289,23 @@ the share of each frame actually spent working, at 1280x720 under emulation:
 
 | Scene | Before damage tracking | Now |
 |:---|:---|:---|
-| Lock screen | 60 fps, 37% busy | 60 fps, 12% busy |
-| Desktop, ball bouncing in a window | 30 fps, 70% busy | 60 fps, 22% busy |
-| Desktop, no windows open | full redraw every frame | 60 fps, 8% busy |
+| Lock screen | 60 fps, 37% busy | 60 fps, 4% busy |
+| Desktop, ball bouncing in a window | 30 fps, 70% busy | 60 fps, 20% busy |
+| Desktop, no windows open | full redraw every frame | 60 fps, 5% busy |
 
 That middle row is the one that matters: 23 ms of work per frame down to under 4 ms, which
 is about six times less, while drawing twice as many frames.
 
+The hardest case is five large windows flying around at once. A window only paints the parts of
+itself that no window above it hides, shadows and tints work on eight bytes at a time, and a
+frame that runs over starts the next one at once instead of sleeping through a tick. Together
+that took it from 26 to 59 frames per second.
+
 A missed damage region is invisible until somebody happens to look at the right pixel at
 the right moment, so the kernel can check its own work: built with `LUMEN_VERIFY=1` it
 redraws the whole scene into scratch space every six frames, compares, and reports the first
-disagreeing pixel over the serial port. It does the same to every app window, because a pixel
+disagreeing pixel over the serial port. That redraw paints hidden parts too, so a pixel that was wrongly skipped
+shows up as well. It does the same to every app window, because a pixel
 an app forgot inside its own surface looks right to the compositor.
 
 Window glass reads its frosted backdrop from the wallpaper rather than from whatever is

@@ -1,5 +1,5 @@
 use bootloader_api::info::{FrameBuffer as BootFb, FrameBufferInfo, PixelFormat};
-use super::color::mul255;
+use super::color::{mix_triple, mul255, tint_triples};
 use super::{Canvas, Color, Rect};
 
 pub struct Framebuffer<'a> {
@@ -138,6 +138,11 @@ impl Canvas for Framebuffer<'_> {
             }
             return;
         }
+        if bpp == 3 {
+            let mut over = [0; 3];
+            (over[i_r], over[i_g], over[i_b]) = (c.r, c.g, c.b);
+            return tint_triples(row, over, c.a);
+        }
         let inv = 255 - c.a;
         let (pre_r, pre_g, pre_b) = (mul255(c.r, c.a), mul255(c.g, c.a), mul255(c.b, c.a));
         for i in 0..n {
@@ -172,14 +177,8 @@ impl Canvas for Framebuffer<'_> {
                 if c.a == 0 {
                     continue;
                 }
-                let inv = 255 - c.a;
-                if inv == 0 {
-                    slot.copy_from_slice(&[c.b, c.g, c.r]);
-                } else {
-                    slot[0] = mul255(c.b, c.a) + mul255(slot[0], inv);
-                    slot[1] = mul255(c.g, c.a) + mul255(slot[1], inv);
-                    slot[2] = mul255(c.r, c.a) + mul255(slot[2], inv);
-                }
+                let over = [c.b, c.g, c.r];
+                slot.copy_from_slice(&if c.a == 255 { over } else { mix_triple(over, [slot[0], slot[1], slot[2]], c.a) });
             }
             return;
         }

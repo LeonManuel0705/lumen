@@ -205,9 +205,18 @@ pub struct Frame<'a> {
     planes: &'a [GlassPlane],
     stride: usize,
     glass_boost: u8,
+    thorough: bool,
 }
 
 impl Frame<'_> {
+    pub fn set_clip(&mut self, clip: Rect) {
+        self.target.set_clip(clip);
+    }
+
+    pub fn is_thorough(&self) -> bool {
+        self.thorough
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn glass_fill(
         &mut self,
@@ -487,6 +496,7 @@ pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {
             planes: &display.planes,
             stride,
             glass_boost: display.glass_boost,
+            thorough: true,
         };
         f(&mut frame);
     }
@@ -611,6 +621,7 @@ pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
                 planes: &display.planes,
                 stride,
                 glass_boost: display.glass_boost,
+                thorough: false,
             };
             f(&mut frame);
         }

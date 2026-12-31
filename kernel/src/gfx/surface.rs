@@ -229,7 +229,8 @@ impl Surface {
             let sy = ((v * self.height as f32) as usize).min(self.height - 1);
             let source = &self.pixels[sy * self.width..(sy + 1) * self.width];
             let step = (self.width as f32 / out_w * 65536.0) as i64;
-            let mut at = ((x0 as f32 + 0.5 - left) * self.width as f32 / out_w * 65536.0) as i64;
+            let first = ((left as i32 as f32 + 0.5 - left) * self.width as f32 / out_w * 65536.0) as i64;
+            let mut at = first + (x0 - left as i32) as i64 * step;
             let n = (x1 - x0) as usize;
             for slot in row[..n].iter_mut() {
                 *slot = source[((at.max(0) >> 16) as usize).min(self.width - 1)];
@@ -289,6 +290,26 @@ impl Canvas for Surface {
         }
         for slot in self.pixels[start..start + n].iter_mut() {
             *slot = c.over_straight(*slot);
+        }
+    }
+
+    fn blend_row(&mut self, x: usize, y: usize, src: &[Color], opacity: u8) {
+        if (y as i32) < self.clip.y0 || y as i32 >= self.clip.y1 {
+            return;
+        }
+        let x0 = (x as i32).max(self.clip.x0);
+        let x1 = ((x + src.len()) as i32).min(self.clip.x1);
+        if x1 <= x0 {
+            return;
+        }
+        let (from, to) = (x0 as usize, x1 as usize);
+        self.touch(y, from, to);
+        let start = y * self.width;
+        for (slot, c) in self.pixels[start + from..start + to].iter_mut().zip(&src[from - x..to - x]) {
+            let c = if opacity == 255 { *c } else { c.fade(opacity) };
+            if c.a > 0 {
+                *slot = c.over_straight(*slot);
+            }
         }
     }
 

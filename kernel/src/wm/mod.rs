@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use crate::apps::{AppInput, AppKind};
 use crate::display::Frame;
-use crate::gfx::{Canvas, Damage};
+use crate::gfx::{Canvas, Damage, Patches};
 use crate::dock::SLOTS;
 use crate::input::KeyBatch;
 use crate::sound;
@@ -32,6 +32,7 @@ const RAISE_KICK: f32 = 12.0;
 const GENIE_STAGGER: f32 = 0.07;
 const RETREAT_STAGGER: f32 = 0.04;
 const RETREAT_LATEST: f32 = 0.12;
+const WORTH_SPLITTING: i64 = 85;
 
 struct Drag {
     id: u32,
@@ -466,9 +467,23 @@ impl WindowManager {
             if i == top {
                 self.ghost.draw(frame);
             }
-            if win.painted().intersects(&clip) {
+            let whole = win.painted().intersect(&clip);
+            if whole.is_empty() {
+                continue;
+            }
+            let mut visible = Patches::new(whole);
+            if !frame.is_thorough() {
+                self.windows[i + 1..].iter().flat_map(|w| w.solid_parts()).for_each(|part| visible.cut(&part));
+            }
+            if visible.area() * 100 > whole.area() * WORTH_SPLITTING {
+                win.draw(frame);
+                continue;
+            }
+            for part in visible.iter() {
+                frame.set_clip(*part);
                 win.draw(frame);
             }
+            frame.set_clip(clip);
         }
         if self.windows.is_empty() {
             self.ghost.draw(frame);

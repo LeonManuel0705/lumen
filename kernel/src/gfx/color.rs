@@ -4,6 +4,47 @@ pub fn mul255(a: u8, b: u8) -> u8 {
     ((t + (t >> 8)) >> 8) as u8
 }
 
+const LANES: u64 = 0x00FF_00FF_00FF_00FF;
+const HALVES: u64 = 0x0080_0080_0080_0080;
+
+#[inline(always)]
+fn scale_lanes(lanes: u64, by: u8) -> u64 {
+    let t = lanes * by as u64 + HALVES;
+    ((t + ((t >> 8) & LANES)) >> 8) & LANES
+}
+
+#[inline(always)]
+pub fn mix_triple(over: [u8; 3], under: [u8; 3], alpha: u8) -> [u8; 3] {
+    let spread = |c: [u8; 3]| c[0] as u64 | (c[1] as u64) << 16 | (c[2] as u64) << 32;
+    let mixed = scale_lanes(spread(over), alpha) + scale_lanes(spread(under), 255 - alpha);
+    [mixed as u8, (mixed >> 16) as u8, (mixed >> 32) as u8]
+}
+
+pub fn tint_triples(row: &mut [u8], over: [u8; 3], alpha: u8) {
+    let ready = over.map(|channel| mul255(channel, alpha));
+    let keep = 255 - alpha;
+    let pattern: [u8; 24] = core::array::from_fn(|i| ready[i % 3]);
+    let pattern: [u64; 3] = core::array::from_fn(|i| word_at(&pattern, i * 8));
+    let mut chunks = row.chunks_exact_mut(24);
+    for chunk in &mut chunks {
+        for (i, ready) in pattern.iter().enumerate() {
+            let word = word_at(chunk, i * 8);
+            let kept = scale_lanes(word & LANES, keep) | scale_lanes((word >> 8) & LANES, keep) << 8;
+            chunk[i * 8..i * 8 + 8].copy_from_slice(&(kept + ready).to_le_bytes());
+        }
+    }
+    for (i, slot) in chunks.into_remainder().iter_mut().enumerate() {
+        *slot = ready[i % 3] + mul255(*slot, keep);
+    }
+}
+
+#[inline(always)]
+fn word_at(bytes: &[u8], at: usize) -> u64 {
+    let mut word = [0u8; 8];
+    word.copy_from_slice(&bytes[at..at + 8]);
+    u64::from_le_bytes(word)
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Color {
     pub r: u8,
@@ -77,6 +118,7 @@ impl Color {
     pub fn over_straight(self, dst: Color) -> Color {
         if self.a == 255 || dst.a == 0 { return self; }
         if self.a == 0 { return dst; }
+        if dst.a == 255 { return self.over(dst); }
         let sa = self.a as u32;
         let da = dst.a as u32;
         let keep = da * (255 - sa);

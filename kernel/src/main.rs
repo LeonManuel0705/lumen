@@ -28,6 +28,7 @@ use bootloader_api::config::{BootloaderConfig, Mapping};
 use bootloader_api::{entry_point, BootInfo};
 use core::panic::PanicInfo;
 use core::sync::atomic::Ordering;
+use x86_64::instructions::interrupts;
 
 use crate::arch::idt::TICKS;
 use crate::input::Snapshot;
@@ -123,7 +124,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         let now = TICKS.load(Ordering::Relaxed);
         let mut steps = (now - last_seen).min(8);
         if steps == 0 {
-            x86_64::instructions::interrupts::enable_and_hlt();
+            wait_for_tick_after(now);
             continue;
         }
         if steps > 1 && last_seen != 0 {
@@ -219,8 +220,15 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             fps_window = now;
             window_start = arch::cycles();
         }
+    }
+}
 
-        x86_64::instructions::interrupts::enable_and_hlt();
+fn wait_for_tick_after(seen: u64) {
+    interrupts::disable();
+    if TICKS.load(Ordering::Relaxed) == seen {
+        interrupts::enable_and_hlt();
+    } else {
+        interrupts::enable();
     }
 }
 

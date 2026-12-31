@@ -375,6 +375,9 @@ pub fn drop_shadow<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32, r: i32
         Color::rgba(30, 60, 100, color::mul255(color::mul255(weight, weight), peak))
     };
 
+    let mut left_strip = [Color::TRANSPARENT; SPREAD as usize * 2 + 2];
+    let mut right_strip = left_strip;
+    let mut strips_fit = (-1, 0);
     for py in y0..y1 {
         let fy = falloff(py, sy, h, SPREAD);
         if fy == 0 {
@@ -387,13 +390,20 @@ pub fn drop_shadow<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32, r: i32
         let mid_start = span_start.max(x0);
         let mid_end = (span_start + span_len).min(x1);
 
-        let mut strip = [Color::TRANSPARENT; SPREAD as usize * 2 + 2];
-        if mid_start > x0 {
-            let n = ((mid_start - x0) as usize).min(strip.len());
-            for k in 0..n {
-                strip[k] = shade(falloff(x0 + k as i32, span_start, span_len, SPREAD), fy);
+        let right = mid_end.max(mid_start);
+        let left_n = (mid_start.min(x1) - x0).clamp(0, left_strip.len() as i32) as usize;
+        let right_n = (x1 - right).clamp(0, right_strip.len() as i32) as usize;
+        if strips_fit != (inset, fy) {
+            strips_fit = (inset, fy);
+            for (k, slot) in left_strip[..left_n].iter_mut().enumerate() {
+                *slot = shade(falloff(x0 + k as i32, span_start, span_len, SPREAD), fy);
             }
-            fb.blend_row(x0 as usize, py as usize, &strip[..n], 255);
+            for (k, slot) in right_strip[..right_n].iter_mut().enumerate() {
+                *slot = shade(falloff(right + k as i32, span_start, span_len, SPREAD), fy);
+            }
+        }
+        if left_n > 0 {
+            fb.blend_row(x0 as usize, py as usize, &left_strip[..left_n], 255);
         }
 
         if mid_end > mid_start && (py < y || py >= y + h) {
@@ -403,13 +413,8 @@ pub fn drop_shadow<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32, r: i32
             }
         }
 
-        let right = mid_end.max(mid_start);
-        if x1 > right {
-            let n = ((x1 - right) as usize).min(strip.len());
-            for k in 0..n {
-                strip[k] = shade(falloff(right + k as i32, span_start, span_len, SPREAD), fy);
-            }
-            fb.blend_row(right as usize, py as usize, &strip[..n], 255);
+        if right_n > 0 {
+            fb.blend_row(right as usize, py as usize, &right_strip[..right_n], 255);
         }
     }
 }
@@ -507,36 +512,27 @@ pub fn stroke_rounded_rect<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32
     let r = r.max(0).min(w / 2).min(h / 2);
 
     let (bx0, by0, bx1, by1) = fb.bounds();
-    let edge_pixel = |fb: &mut C, px: i32, py: i32| {
-        if px < bx0 || py < by0 || px >= bx1 || py >= by1 {
-            return;
-        }
-        let full = rounded_coverage_signed(px - x, py - y, w, h, r, 0);
-        let inset = rounded_coverage_signed(px - x, py - y, w, h, r, 1);
-        let edge = full.saturating_sub(inset);
-        if edge == 0 { return; }
-        fb.blend_pixel(px as usize, py as usize, c.fade(edge));
-    };
-
-    for py in y..(y + h) {
+    if x >= bx1 || x + w <= bx0 {
+        return;
+    }
+    for py in y.max(by0)..(y + h).min(by1) {
         let ly = py - y;
-        let side = if ly <= 1 || ly >= h - 2 {
-            w
-        } else if ly < r || ly >= h - r {
-            r + 2
-        } else {
-            2
-        };
-        if side * 2 >= w {
-            for px in x..(x + w) {
-                edge_pixel(fb, px, py);
+        let bend = if ly < r || ly >= h - r { r } else { 0 };
+        for (from, to) in [(0, bend), (w - bend, w)] {
+            for px in (x + from).max(bx0)..(x + to).min(bx1) {
+                let full = rounded_coverage_signed(px - x, ly, w, h, r, 0);
+                let edge = full.saturating_sub(rounded_coverage_signed(px - x, ly, w, h, r, 1));
+                if edge > 0 {
+                    fb.blend_pixel(px as usize, py as usize, c.fade(edge));
+                }
             }
-        } else {
-            for px in x..(x + side) {
-                edge_pixel(fb, px, py);
-            }
-            for px in (x + w - side)..(x + w) {
-                edge_pixel(fb, px, py);
+        }
+        if ly == 0 || ly == h - 1 {
+            fill_rect(fb, x + bend, py, w - bend * 2, 1, c);
+        } else if bend == 0 {
+            fill_rect(fb, x, py, 1, 1, c);
+            if w > 1 {
+                fill_rect(fb, x + w - 1, py, 1, 1, c);
             }
         }
     }

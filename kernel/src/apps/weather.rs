@@ -1,4 +1,5 @@
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::anim::{easing, Spring, Tween};
 use crate::controls;
@@ -31,6 +32,9 @@ const TRAY_HEIGHT: i32 = 38;
 const TRAY_BOTTOM: i32 = 14;
 const PITCH: i32 = 38;
 const TONE_SECONDS: f32 = 0.9;
+const TRAY_SPILL: i32 = 4;
+const SWELL_STEPS: f32 = 64.0;
+const THINNEST: f32 = 0.05;
 const SPOKES: [(f32, f32); 12] = [
     (1.0, 0.0), (0.866, 0.5), (0.5, 0.866), (0.0, 1.0), (-0.5, 0.866), (-0.866, 0.5),
     (-1.0, 0.0), (-0.866, -0.5), (-0.5, -0.866), (0.0, -1.0), (0.5, -0.866), (0.866, -0.5),
@@ -88,6 +92,18 @@ struct Splash {
     age: f32,
 }
 
+#[derive(Copy, Clone)]
+struct Column {
+    soil: i32,
+    snow: i32,
+    floor: i32,
+}
+
+struct TrayArt {
+    pixels: Surface,
+    look: Option<(usize, Color, [i32; KINDS.len()])>,
+}
+
 struct Bolt {
     points: Vec<(f32, f32)>,
     age: f32,
@@ -108,6 +124,9 @@ pub struct WeatherApp {
     splashes: [Splash; SPLASHES],
     next_splash: usize,
     depth: [f32; COLUMNS],
+    snowed_in: bool,
+    skyline: Vec<Column>,
+    tray_art: RefCell<TrayArt>,
     drift: f32,
     time: f32,
     bolt: Option<Bolt>,
@@ -142,7 +161,8 @@ impl WeatherApp {
         let sky = theme::current_sky();
         let mut toning = Tween::new(TONE_SECONDS, 0.0);
         toning.finish();
-        Self {
+        let tray_pixels = Surface::new((TRAY_WIDTH + TRAY_SPILL * 2) as usize, (TRAY_HEIGHT + TRAY_SPILL * 2) as usize);
+        let mut app = Self {
             width: width as f32,
             height: height as f32,
             kind: 0,
@@ -157,6 +177,9 @@ impl WeatherApp {
             splashes: [Splash { x: 0.0, y: 0.0, age: SPLASH_SECONDS }; SPLASHES],
             next_splash: 0,
             depth: [0.0; COLUMNS],
+            snowed_in: false,
+            skyline: Vec::new(),
+            tray_art: RefCell::new(TrayArt { pixels: tray_pixels, look: None }),
             drift: 0.0,
             time: 0.0,
             bolt: None,
@@ -167,7 +190,25 @@ impl WeatherApp {
             tone: tone_of(sky),
             old_tone: tone_of(sky),
             toning,
-        }
+        };
+        app.trace_skyline();
+        app
+    }
+
+    fn trace_skyline(&mut self) {
+        let card = self.card();
+        let mut skyline = core::mem::take(&mut self.skyline);
+        skyline.clear();
+        skyline.extend((card.x0..card.x1).map(|x| {
+            let share = (x as f32 + 0.5) / self.width;
+            let hill = self.height - self.hill(share);
+            let depth = if self.snowed_in { self.depth_at(share) } else { 0.0 };
+            let soil = hill as i32;
+            let snow = if depth >= 0.5 { (hill - depth) as i32 } else { soil };
+            let floor = card.y1 - shapes::corner_inset(x - card.x0, card.x1 - card.x0, CARD_CORNER);
+            Column { soil: if snow < soil { soil + 2 } else { soil }, snow, floor }
+        }));
+        self.skyline = skyline;
     }
 
     fn card(&self) -> Rect {
@@ -340,7 +381,13 @@ impl WeatherApp {
         let before = self.depth;
         for i in 0..COLUMNS {
             let around = (before[i.saturating_sub(1)] + before[(i + 1).min(COLUMNS - 1)]) * 0.5;
-            self.depth[i] = (before[i] + (around - before[i]) * (6.0 * dt).min(0.5)) * melt;
+            let depth = (before[i] + (around - before[i]) * (6.0 * dt).min(0.5)) * melt;
+            self.depth[i] = if depth < THINNEST { 0.0 } else { depth };
+        }
+        let was_snowed_in = self.snowed_in;
+        self.snowed_in = self.depth.iter().any(|depth| *depth > 0.0);
+        if self.snowed_in || was_snowed_in {
+            self.trace_skyline();
         }
     }
 
@@ -408,15 +455,18 @@ impl WeatherApp {
         let card = self.card();
         let soil = Color::lerp(Color::lerp(self.tone.1, Color::WHITE, 90), STORM_SKY.0, (self.gloom.current.clamp(0.0, 1.0) * 90.0) as u8);
         let snow = Color::rgb(250, 253, 255);
-        for x in card.x0..card.x1 {
-            let share = (x as f32 + 0.5) / self.width;
-            let depth = self.depth_at(share);
-            let hill = self.height - self.hill(share);
-            let floor = card.y1 - shapes::corner_inset(x - card.x0, card.x1 - card.x0, CARD_CORNER);
-            shapes::fill_rect(surface, x, hill as i32, 1, floor - hill as i32, soil);
-            if depth >= 0.5 {
-                let top = hill - depth;
-                shapes::fill_rect(surface, x, top as i32, 1, hill as i32 - top as i32 + 2, snow);
+        let clip = surface.clip();
+        let highest = self.skyline.iter().map(|c| c.snow).min().unwrap_or(card.y1);
+        for y in highest.max(clip.y0)..card.y1.min(clip.y1) {
+            let layer = |c: &Column| (y < c.floor && y >= c.snow) as u8 + (y < c.floor && y >= c.soil) as u8;
+            let mut x = card.x0;
+            for run in self.skyline.chunk_by(|a, b| layer(a) == layer(b)) {
+                match layer(&run[0]) {
+                    1 => surface.fill_row(x as usize, y as usize, run.len(), snow),
+                    2 => surface.fill_row(x as usize, y as usize, run.len(), soil),
+                    _ => {}
+                }
+                x += run.len() as i32;
             }
         }
     }
@@ -457,10 +507,26 @@ impl WeatherApp {
     }
 
     fn draw_buttons(&self, surface: &mut Surface) {
-        controls::draw_tray(surface, self.tray());
-        for (i, spring) in self.buttons.iter().enumerate() {
+        let mut art = self.tray_art.borrow_mut();
+        let swells = core::array::from_fn(|i| (self.buttons[i].current.clamp(-0.8, 1.5) * SWELL_STEPS) as i32);
+        let look = Some((self.kind, theme::accent(), swells));
+        let tray = self.tray();
+        let (left, top) = (tray.x0 - TRAY_SPILL, tray.y0 - TRAY_SPILL);
+        if art.look != look {
+            art.look = look;
+            let full = art.pixels.full_rect();
+            art.pixels.clear_rect(full, Color::TRANSPARENT);
+            self.paint_buttons(&mut art.pixels, (left, top), swells);
+        }
+        art.pixels.blit(surface, left, top, 255);
+    }
+
+    fn paint_buttons(&self, surface: &mut Surface, (left, top): (i32, i32), swells: [i32; KINDS.len()]) {
+        controls::draw_tray(surface, self.tray().translate(-left, -top));
+        for (i, swell) in swells.iter().enumerate() {
             let (x, y) = self.button_at(i);
-            let swell = 1.0 + 0.2 * spring.current.clamp(-0.8, 1.5);
+            let (x, y) = (x - left, y - top);
+            let swell = 1.0 + 0.2 * *swell as f32 / SWELL_STEPS;
             if i == self.kind {
                 shapes::fill_circle(surface, x, y, (15.0 * swell) as i32, theme::accent().with_alpha(150));
             }
@@ -514,6 +580,7 @@ impl App for WeatherApp {
     fn resize(&mut self, width: usize, height: usize) {
         self.width = width as f32;
         self.height = height as f32;
+        self.trace_skyline();
     }
 
     fn update(&mut self, dt: f32, input: &AppInput<'_>) {
