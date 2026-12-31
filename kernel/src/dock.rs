@@ -32,7 +32,7 @@ const SWALLOW_KICK: f32 = 15.0;
 const APPS: [Option<AppKind>; SLOTS] = [
     Some(AppKind::Ball),
     Some(AppKind::Clock),
-    None,
+    Some(AppKind::Colours),
     None,
     None,
     None,
@@ -41,7 +41,7 @@ const APPS: [Option<AppKind>; SLOTS] = [
 const LABELS: [&str; SLOTS] = [
     "Ball",
     "Uhr",
-    "Farben · bald",
+    "Farben",
     "Skizze · bald",
     "Einstellungen · bald",
     "Wetter · bald",

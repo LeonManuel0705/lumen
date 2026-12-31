@@ -42,6 +42,7 @@ pub struct WindowManager {
     windows: Vec<Window>,
     dragging: Option<Drag>,
     resizing: Option<(u32, f32, f32)>,
+    pressing: Option<u32>,
     next_id: u32,
     screen: (f32, f32),
     layout_memory: Vec<(u32, Placement)>,
@@ -57,6 +58,7 @@ impl WindowManager {
             windows: Vec::new(),
             dragging: None,
             resizing: None,
+            pressing: None,
             next_id: 1,
             screen: (width, height),
             layout_memory: Vec::new(),
@@ -84,10 +86,11 @@ impl WindowManager {
     pub fn drop_drag(&mut self) {
         self.dragging = None;
         self.resizing = None;
+        self.pressing = None;
     }
 
     pub fn is_dragging(&self) -> bool {
-        self.dragging.is_some() || self.resizing.is_some()
+        self.dragging.is_some() || self.resizing.is_some() || self.pressing.is_some()
     }
 
     pub fn open(&mut self, kind: AppKind, x: f32, y: f32, delay: f32) {
@@ -181,6 +184,8 @@ impl WindowManager {
                 velocity: (0.0, 0.0),
                 zone: None,
             });
+        } else {
+            self.pressing = Some(win.id);
         }
     }
 
@@ -332,6 +337,7 @@ impl WindowManager {
         cursor: (f32, f32),
         just_pressed: bool,
         held: bool,
+        wheel: i32,
         keys: &KeyBatch,
     ) {
         self.title_click.1 += dt;
@@ -341,6 +347,7 @@ impl WindowManager {
         if !held {
             self.release_drag();
             self.resizing = None;
+            self.pressing = None;
         }
 
         if let Some((id, grab_x, grab_y)) = self.resizing {
@@ -353,6 +360,11 @@ impl WindowManager {
         self.follow_drag(dt, cursor);
 
         let focused_id = self.focused_id();
+        let under_cursor = self
+            .windows
+            .iter()
+            .rfind(|w| w.is_interactive() && w.contains(cursor.0, cursor.1))
+            .map(|w| w.id);
         let dragging_id = self.dragging.as_ref().map(|drag| drag.id);
         let zone = self.dragging.as_ref().and_then(|drag| drag.zone);
         let from = self.windows.last().map_or([0.0; 4], |w| w.visual());
@@ -367,20 +379,19 @@ impl WindowManager {
                 continue;
             }
             if win.minimized {
-                let idle = AppInput { cursor: (0.0, 0.0), clicked: false, keys: &KeyBatch::EMPTY };
-                win.app.update(dt, &idle);
+                win.app.update(dt, &AppInput::IDLE);
                 continue;
             }
 
             let (ox, oy) = win.content_origin();
-            let local = (cursor.0 - ox, cursor.1 - oy);
-            let inside = local.0 >= 0.0
-                && local.1 >= 0.0
-                && local.0 < win.surface.width() as f32
-                && local.1 < win.surface.height() as f32;
+            let pressing = self.pressing == Some(win.id);
+            let hovering = under_cursor == Some(win.id);
             let input = AppInput {
-                cursor: local,
-                clicked: just_pressed && inside && focused && !win.on_grip(cursor.0, cursor.1),
+                cursor: (cursor.0 - ox, cursor.1 - oy),
+                clicked: just_pressed && pressing,
+                held: pressing,
+                hovering,
+                wheel: if hovering { wheel } else { 0 },
                 keys: if focused { keys } else { &KeyBatch::EMPTY },
             };
             win.app.update(dt, &input);

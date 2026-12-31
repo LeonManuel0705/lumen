@@ -27,6 +27,7 @@ pub use keyboard::{Key, KeyBatch};
 pub struct Snapshot {
     pub mouse_dx: i32,
     pub mouse_dy: i32,
+    pub wheel: i32,
     pub buttons: u8,
     pub buttons_just_pressed: u8,
     pub keys: KeyBatch,
@@ -37,6 +38,7 @@ pub fn snapshot() -> Snapshot {
     Snapshot {
         mouse_dx: m.dx,
         mouse_dy: m.dy,
+        wheel: m.wheel,
         buttons: m.buttons,
         buttons_just_pressed: m.just_pressed,
         keys: keyboard::take_events(),

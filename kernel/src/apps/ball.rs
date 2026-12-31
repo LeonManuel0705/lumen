@@ -23,6 +23,7 @@ const UNDERWATER_DRAG: f32 = 2.6;
 const LOB_LIFT: f32 = 820.0;
 const LOB_GAIN: f32 = 1.2;
 const MAGNET_PULL: f32 = 14.0;
+const WHEEL_LIFT: f32 = 240.0;
 const JELLY_SQUASH: f32 = 26.0;
 const JELLY_PULSE: f32 = -5.0;
 
@@ -168,7 +169,7 @@ impl App for BallApp {
         "Ball"
     }
 
-    fn painted(&self) -> Option<Rect> {
+    fn painted(&mut self) -> Option<Rect> {
         Some(self.ink())
     }
 
@@ -215,6 +216,11 @@ impl App for BallApp {
                 self.squash.nudge(-15.0);
                 self.pulse.nudge(-3.0);
             }
+        }
+
+        if input.wheel != 0 {
+            self.vy -= input.wheel as f32 * WHEEL_LIFT;
+            self.squash.nudge(-3.0);
         }
 
         if input.keys.pressed(Key::Down) {
@@ -447,6 +453,7 @@ impl App for BallApp {
     }
 
     fn draw(&self, surface: &mut Surface) {
+        let accent = crate::theme::accent();
         let floor_y = self.height as i32;
         shapes::fill_rect(surface, 0, floor_y - 2, self.width as i32, 2, Color::rgba(255, 255, 255, 150));
 
@@ -460,7 +467,7 @@ impl App for BallApp {
                 }
                 let (tx, ty) = self.trail[idx];
                 let r = (RADIUS * (0.4 + age * 0.5)) as i32;
-                shapes::fill_circle(surface, tx as i32, ty as i32, r, Color::LUMEN_ACCENT.with_alpha(alpha));
+                shapes::fill_circle(surface, tx as i32, ty as i32, r, accent.with_alpha(alpha));
             }
         }
 
@@ -483,8 +490,8 @@ impl App for BallApp {
         let ry = (RADIUS * (1.0 + stretch) * pulse) as i32;
         let (cx, cy) = (self.x as i32, self.y as i32);
 
-        shapes::fill_ellipse(surface, cx, cy, (rx as f32 * 1.18) as i32, (ry as f32 * 1.18) as i32, Color::LUMEN_ACCENT.with_alpha(80));
-        shapes::fill_ellipse(surface, cx, cy, rx, ry, Color::LUMEN_ACCENT);
+        shapes::fill_ellipse(surface, cx, cy, (rx as f32 * 1.18) as i32, (ry as f32 * 1.18) as i32, accent.with_alpha(80));
+        shapes::fill_ellipse(surface, cx, cy, rx, ry, accent);
         shapes::fill_ellipse(surface, cx - rx / 3, cy - ry / 3, rx / 3, ry / 3, Color::rgba(255, 255, 255, 200));
     }
 }

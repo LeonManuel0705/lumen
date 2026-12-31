@@ -4,6 +4,7 @@ use crate::display::Frame;
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Framebuffer, Rect};
 use crate::input::{Key, KeyBatch, Snapshot};
+use crate::theme;
 use crate::widgets::{self, RollingClock};
 use crate::wm::WindowManager;
 
@@ -115,7 +116,7 @@ impl Scene {
     }
 
     fn cursor_tint(&self) -> Color {
-        self.dock.hover_tint().unwrap_or(Color::LUMEN_ACCENT)
+        self.dock.hover_tint().unwrap_or(theme::accent())
     }
 
     fn cursor_rect_at(at: (i32, i32)) -> Rect {
@@ -288,6 +289,7 @@ impl Scene {
 
 
     pub fn update(&mut self, dt: f32, input: &Snapshot) {
+        theme::step();
         self.clock_phase += dt;
         if self.clock_phase >= 1.0 {
             self.clock_phase -= 1.0;
@@ -324,7 +326,7 @@ impl Scene {
                 taken = true;
             }
             let for_apps = self.handle_shortcuts(&input.keys);
-            self.windows.update(dt, cursor, click && !taken, held, &for_apps);
+            self.windows.update(dt, cursor, click && !taken, held, input.wheel, &for_apps);
             while let Some(kind) = self.windows.take_poured() {
                 self.dock.swallow(kind.slot());
             }
@@ -540,7 +542,7 @@ impl Scene {
                 continue;
             }
             shapes::stroke_circle(fb, r.x as i32, r.y as i32, radius, 3, Color::WHITE.with_alpha(alpha));
-            shapes::stroke_circle(fb, r.x as i32, r.y as i32, (radius - 8).max(1), 2, Color::LUMEN_ACCENT.with_alpha(alpha / 2));
+            shapes::stroke_circle(fb, r.x as i32, r.y as i32, (radius - 8).max(1), 2, theme::accent().with_alpha(alpha / 2));
         }
 
         if self.mode != ShellMode::Desktop {

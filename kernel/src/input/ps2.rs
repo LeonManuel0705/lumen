@@ -3,6 +3,13 @@ use x86_64::instructions::port::Port;
 const DATA: u16 = 0x60;
 const STATUS_CMD: u16 = 0x64;
 
+const MOUSE_IDENTIFY: u8 = 0xF2;
+const MOUSE_SAMPLE_RATE: u8 = 0xF3;
+const MOUSE_REPORT: u8 = 0xF4;
+const MOUSE_DEFAULTS: u8 = 0xF6;
+const WHEEL_KNOCK: [u8; 3] = [200, 100, 80];
+const WHEEL_MOUSE_ID: u8 = 3;
+
 pub fn read_status() -> u8 {
     unsafe {
         let mut status: Port<u8> = Port::new(STATUS_CMD);
@@ -52,10 +59,17 @@ pub fn init() {
         write_to_mouse(0xFF);
         for _ in 0..2 { let _ = read_aux_with_timeout(); }
 
-        write_to_mouse(0xF6);
-        write_to_mouse(0xF3);
-        write_to_mouse(200);
-        write_to_mouse(0xF4);
+        write_to_mouse(MOUSE_DEFAULTS);
+        for rate in WHEEL_KNOCK {
+            set_sample_rate(rate);
+        }
+        write_to_mouse(MOUSE_IDENTIFY);
+        if read_aux_with_timeout() == Some(WHEEL_MOUSE_ID) {
+            super::mouse::enable_wheel();
+            crate::serial_println!("[ps2] mouse has a wheel");
+        }
+        set_sample_rate(200);
+        write_to_mouse(MOUSE_REPORT);
     }
 }
 
@@ -88,6 +102,11 @@ unsafe fn read_aux_with_timeout() -> Option<u8> {
         }
     }
     None
+}
+
+unsafe fn set_sample_rate(rate: u8) {
+    write_to_mouse(MOUSE_SAMPLE_RATE);
+    write_to_mouse(rate);
 }
 
 unsafe fn write_to_mouse(byte: u8) {

@@ -16,6 +16,7 @@ mod mem;
 mod rng;
 mod scene;
 mod serial;
+mod theme;
 mod widgets;
 mod wm;
 
@@ -149,6 +150,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         let carry = Snapshot {
             mouse_dx: 0,
             mouse_dy: 0,
+            wheel: 0,
             buttons: real_input.buttons,
             buttons_just_pressed: 0,
             keys: input::KeyBatch::EMPTY,

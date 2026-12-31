@@ -67,7 +67,8 @@ latency all become kernel concerns.
 
 * PS/2 controller driver
 * Keyboard decoding through scancode set translation
-* Mouse packet decoding with button state and relative movement
+* Mouse packet decoding with button state, relative movement and the scroll wheel, which the
+  mouse only admits to after the right knock of sample rates
 
 **Apps**
 
@@ -76,6 +77,8 @@ latency all become kernel concerns.
 * Ball, the bouncing ball that has been the animation testbed since the beginning, with
   squash and stretch, a trail and a shadow that tightens as it falls
 * Uhr, the rolling clock with seconds, which the S key hides and shows again
+* Farben, a colour picker whose handles fly to a swatch on springs. Whatever it shows becomes
+  the accent of the whole desktop: the cursor, the ripples and the ball take it on live
 
 ## Run it
 
@@ -142,7 +145,13 @@ window comes back from its dock icon.
 | Y in Uhr | Stop the sway and the hop at once so the digits rest |
 | G in Uhr | Drop the digits with a heavy bounce, down and back |
 | H in Uhr | Switch between the 24 and 12 hour clock |
+| Drag in Farben | Pick saturation and brightness in the field, the hue on the bar |
+| Wheel in Farben | Turn the hue |
+| Arrows in Farben | Step saturation and brightness |
+| Space in Farben | Fly to the next swatch |
+| R in Farben | Fly to a random colour |
 | Click in Ball | Throw the ball away from the cursor |
+| Wheel in Ball | Juggle the ball up and down |
 | Space, Up | Make the ball jump |
 | Down | Slam the ball into the floor |
 | Left, Right | Push the ball sideways |

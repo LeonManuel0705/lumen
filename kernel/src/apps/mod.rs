@@ -1,5 +1,6 @@
 pub mod ball;
 pub mod clock;
+pub mod colours;
 
 use alloc::boxed::Box;
 
@@ -10,19 +11,34 @@ use crate::input::KeyBatch;
 pub enum AppKind {
     Ball,
     Clock,
+    Colours,
 }
 
 pub struct AppInput<'a> {
     pub cursor: (f32, f32),
     pub clicked: bool,
+    pub held: bool,
+    pub hovering: bool,
+    pub wheel: i32,
     pub keys: &'a KeyBatch,
+}
+
+impl AppInput<'_> {
+    pub const IDLE: AppInput<'static> = AppInput {
+        cursor: (0.0, 0.0),
+        clicked: false,
+        held: false,
+        hovering: false,
+        wheel: 0,
+        keys: &KeyBatch::EMPTY,
+    };
 }
 
 pub trait App {
     fn title(&self) -> &'static str;
     fn update(&mut self, dt: f32, input: &AppInput<'_>);
 
-    fn painted(&self) -> Option<Rect>;
+    fn painted(&mut self) -> Option<Rect>;
 
     fn set_clock(&mut self, _day_seconds: u32) {}
     fn resize(&mut self, _width: usize, _height: usize) {}
@@ -34,6 +50,7 @@ impl AppKind {
         match self {
             AppKind::Ball => 0,
             AppKind::Clock => 1,
+            AppKind::Colours => 2,
         }
     }
 
@@ -41,6 +58,7 @@ impl AppKind {
         match self {
             AppKind::Ball => (460, 300),
             AppKind::Clock => (300, 130),
+            AppKind::Colours => (404, 256),
         }
     }
 
@@ -48,6 +66,7 @@ impl AppKind {
         match self {
             AppKind::Ball => (280, 200),
             AppKind::Clock => (240, 110),
+            AppKind::Colours => (300, 216),
         }
     }
 
@@ -55,6 +74,7 @@ impl AppKind {
         match self {
             AppKind::Ball => Box::new(ball::BallApp::new(width, height)),
             AppKind::Clock => Box::new(clock::ClockApp::new(width, height)),
+            AppKind::Colours => Box::new(colours::ColoursApp::new(width, height)),
         }
     }
 }

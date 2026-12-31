@@ -56,7 +56,7 @@ impl App for ClockApp {
         "Uhr"
     }
 
-    fn painted(&self) -> Option<Rect> {
+    fn painted(&mut self) -> Option<Rect> {
         let digit_h = self.clock.digit_height();
         let baseline = self.height / 2 + digit_h / 2 - 8;
         let half = self.clock.width() / 2 + 8 + SWAY_REACH as i32;
