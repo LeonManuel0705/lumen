@@ -11,6 +11,7 @@ use crate::display::Frame;
 use crate::gfx::{Canvas, Damage};
 use crate::dock::SLOTS;
 use crate::input::KeyBatch;
+use crate::theme;
 
 use snap::{Ghost, Zone};
 use window::{Placement, Window};
@@ -40,6 +41,14 @@ struct Drag {
     zone: Option<Zone>,
 }
 
+pub struct Pointer {
+    pub at: (f32, f32),
+    pub clicked: bool,
+    pub held: bool,
+    pub wheel: i32,
+    pub covered: bool,
+}
+
 pub struct WindowManager {
     windows: Vec<Window>,
     dragging: Option<Drag>,
@@ -47,7 +56,7 @@ pub struct WindowManager {
     pressing: Option<u32>,
     next_id: u32,
     screen: (f32, f32),
-    layout_memory: Vec<(u32, Placement)>,
+    layout_memory: Vec<(u32, Placement, Option<Placement>)>,
     ghost: Ghost,
     title_click: (u32, f32),
     tiles: [[f32; 4]; SLOTS],
@@ -290,7 +299,10 @@ impl WindowManager {
     fn follow_drag(&mut self, dt: f32, cursor: (f32, f32)) {
         let screen = self.screen;
         let Some(drag) = self.dragging.as_mut() else { return };
-        let Some(win) = self.windows.iter_mut().find(|w| w.id == drag.id) else { return };
+        let Some(win) = self.windows.iter_mut().find(|w| w.id == drag.id && w.is_present()) else {
+            self.dragging = None;
+            return;
+        };
 
         let blend = |old: f32, now: f32, before: f32| old + ((now - before) / dt - old) * 0.3;
         drag.velocity = (
@@ -303,14 +315,18 @@ impl WindowManager {
         if travelled < UNSNAP_DISTANCE && win.before_snap.is_some() {
             return;
         }
-        if let Some(earlier) = win.before_snap.take() {
-            let old_width = win.width as f32;
-            win.glide_to_size(earlier.content, screen);
-            let grab_x = drag.grab.0 * win.width as f32 / old_width;
-            win.glide.shift([grab_x - drag.grab.0, 0.0, 0.0, 0.0]);
-            drag.grab.0 = grab_x;
+        if travelled >= UNSNAP_DISTANCE {
+            self.title_click.1 = DOUBLE_CLICK_SECONDS;
         }
-        win.place(cursor.0 - drag.grab.0, cursor.1 - drag.grab.1, screen);
+        if let Some(earlier) = win.before_snap.take() {
+            let from = win.outline();
+            win.fit(earlier.content, screen);
+            drag.grab.0 *= win.width as f32 / from[2];
+            win.place(cursor.0 - drag.grab.0, cursor.1 - drag.grab.1, screen);
+            win.glide_from(from);
+        } else {
+            win.place(cursor.0 - drag.grab.0, cursor.1 - drag.grab.1, screen);
+        }
         drag.zone = if travelled < UNSNAP_DISTANCE { None } else { Zone::at(cursor, screen) };
     }
 
@@ -339,39 +355,33 @@ impl WindowManager {
         }
     }
 
-    pub fn update(
-        &mut self,
-        dt: f32,
-        cursor: (f32, f32),
-        just_pressed: bool,
-        held: bool,
-        wheel: i32,
-        keys: &KeyBatch,
-    ) {
-        self.title_click.1 += dt;
-        if just_pressed {
+    pub fn update(&mut self, dt: f32, pointer: &Pointer, keys: &KeyBatch) {
+        let cursor = pointer.at;
+        let real_dt = dt / theme::tempo();
+        self.title_click.1 += real_dt;
+        if pointer.clicked {
             self.press(cursor.0, cursor.1);
         }
-        if !held {
+        if !pointer.held {
             self.release_drag();
             self.resizing = None;
-            self.pressing = None;
         }
 
         if let Some((id, grab_x, grab_y)) = self.resizing {
             let screen = self.screen;
             if let Some(win) = self.windows.iter_mut().find(|w| w.id == id && w.is_present()) {
                 let size = Window::inner_size(cursor.0 + grab_x - win.x, cursor.1 + grab_y - win.y);
-                win.set_size(size, screen);
+                win.grow(size, screen);
             }
         }
-        self.follow_drag(dt, cursor);
+        self.follow_drag(real_dt, cursor);
 
         let focused_id = self.focused_id();
         let under_cursor = self
             .windows
             .iter()
             .rfind(|w| w.is_interactive() && w.contains(cursor.0, cursor.1))
+            .filter(|_| !pointer.covered)
             .map(|w| w.id);
         let dragging_id = self.dragging.as_ref().map(|drag| drag.id);
         let zone = self.dragging.as_ref().and_then(|drag| drag.zone);
@@ -396,22 +406,35 @@ impl WindowManager {
             let hovering = under_cursor == Some(win.id);
             let input = AppInput {
                 cursor: (cursor.0 - ox, cursor.1 - oy),
-                clicked: just_pressed && pressing,
+                clicked: pointer.clicked && pressing,
                 held: pressing,
                 hovering,
-                wheel: if hovering { wheel } else { 0 },
+                wheel: if hovering { pointer.wheel } else { 0 },
                 keys: if focused { keys } else { &KeyBatch::EMPTY },
             };
             win.app.update(dt, &input);
         }
 
+        if !pointer.held {
+            self.pressing = None;
+        }
         self.windows.retain(|w| !w.is_gone());
+    }
+
+    pub fn finish_genies(&mut self) {
+        for win in self.windows.iter_mut() {
+            win.finish_genie();
+        }
     }
 
     pub fn render_surfaces(&mut self) {
         for win in self.windows.iter_mut() {
             win.refresh();
         }
+    }
+
+    pub fn stale_ink(&self) -> Option<(&'static str, usize, usize)> {
+        self.windows.iter().find_map(|w| w.stale_ink().map(|(x, y)| (w.app.title(), x, y)))
     }
 
     pub fn damage_into(&mut self, into: &mut Damage) {
@@ -434,6 +457,9 @@ impl WindowManager {
             if win.painted().intersects(&clip) {
                 win.draw(frame);
             }
+        }
+        if self.windows.is_empty() {
+            self.ghost.draw(frame);
         }
     }
 

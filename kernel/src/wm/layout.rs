@@ -78,7 +78,9 @@ impl WindowManager {
         let screen = self.screen;
         if let Some(win) = self.focused_mut() {
             let (content_w, content_h) = win.content_size();
-            win.glide_to_size((content_w + dw * KEY_RESIZE_STEP, content_h + dh * KEY_RESIZE_STEP), screen);
+            let from = win.outline();
+            win.grow((content_w + dw * KEY_RESIZE_STEP, content_h + dh * KEY_RESIZE_STEP), screen);
+            win.glide_from(from);
         }
     }
 
@@ -98,13 +100,14 @@ impl WindowManager {
 
     pub fn fill_focused(&mut self) {
         let screen = self.screen;
+        let area = Zone::Full.area(screen);
         if let Some(win) = self.focused_mut() {
-            match win.before_snap.take() {
-                Some(earlier) => win.glide_back(earlier, screen),
-                None => {
-                    win.before_snap = Some(win.placement());
-                    win.glide_into(Zone::Full.area(screen), screen);
-                }
+            if win.fills(area) {
+                let earlier = win.before_snap.take().unwrap_or(win.opening());
+                win.glide_onto(earlier, screen);
+            } else {
+                win.before_snap = win.before_snap.or(Some(win.placement()));
+                win.glide_into(area, screen);
             }
         }
     }
@@ -133,11 +136,16 @@ impl WindowManager {
         let span = screen.1 - TOP_BAR_FLOOR - FILL_BOTTOM;
         let slot_w = (screen.0 - SNAP_MARGIN * (cols as f32 + 1.0)) / cols as f32;
         let slot_h = (span - SNAP_MARGIN * (rows as f32 - 1.0)) / rows as f32;
+        let spread = |free: f32, step: usize, steps: usize| free * step as f32 / (steps - 1).max(1) as f32;
         for (step, win) in self.present_mut().enumerate() {
-            let (col, row) = ((step % cols) as f32, (step / cols) as f32);
-            let at = (SNAP_MARGIN + col * (slot_w + SNAP_MARGIN), TOP_BAR_FLOOR + row * (slot_h + SNAP_MARGIN));
+            let content = Window::inner_size(slot_w, slot_h);
+            let (width, height) = win.fitted(content, screen);
+            let at = (
+                SNAP_MARGIN + spread(screen.0 - SNAP_MARGIN * 2.0 - width as f32, step % cols, cols),
+                TOP_BAR_FLOOR + spread(span - height as f32, step / cols, rows),
+            );
             win.before_snap = None;
-            win.glide_into([at.0, at.1, slot_w, slot_h], screen);
+            win.glide_onto(Placement { at, content }, screen);
             win.glide.hold_for(step as f32 * STAGGER_SECONDS);
         }
     }
@@ -177,16 +185,21 @@ impl WindowManager {
 
     pub fn undo_layout(&mut self) {
         let screen = self.screen;
-        for (id, earlier) in core::mem::take(&mut self.layout_memory) {
+        for (id, earlier, before_snap) in core::mem::take(&mut self.layout_memory) {
             if let Some(win) = self.windows.iter_mut().find(|w| w.id == id && w.is_present()) {
-                win.glide_back(earlier, screen);
+                win.glide_onto(earlier, screen);
+                win.before_snap = before_snap;
             }
         }
     }
 
     fn remember_layout(&mut self) {
-        let layout: alloc::vec::Vec<(u32, Placement)> = self.present_mut().map(|w| (w.id, w.placement())).collect();
-        self.layout_memory = layout;
+        self.layout_memory = self
+            .windows
+            .iter()
+            .filter(|w| w.is_present())
+            .map(|w| (w.id, w.placement(), w.before_snap))
+            .collect();
     }
 
     pub fn swap_focused(&mut self) {

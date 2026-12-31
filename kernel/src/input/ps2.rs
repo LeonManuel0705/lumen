@@ -9,6 +9,8 @@ const MOUSE_REPORT: u8 = 0xF4;
 const MOUSE_DEFAULTS: u8 = 0xF6;
 const WHEEL_KNOCK: [u8; 3] = [200, 100, 80];
 const WHEEL_MOUSE_ID: u8 = 3;
+const MOUSE_READY: u8 = 0xAA;
+const RESET_PATIENCE: usize = 8;
 
 pub fn read_status() -> u8 {
     unsafe {
@@ -57,7 +59,12 @@ pub fn init() {
         cmd.write(0xA8);
 
         write_to_mouse(0xFF);
-        for _ in 0..2 { let _ = read_aux_with_timeout(); }
+        for _ in 0..RESET_PATIENCE {
+            if read_aux_with_timeout() == Some(MOUSE_READY) {
+                let _ = read_aux_with_timeout();
+                break;
+            }
+        }
 
         write_to_mouse(MOUSE_DEFAULTS);
         for rate in WHEEL_KNOCK {

@@ -45,6 +45,7 @@ pub struct SettingsApp {
     pointer: (f32, f32),
     glow_y: Spring,
     glow: Spring,
+    accent: Color,
     dirty: bool,
 }
 
@@ -80,6 +81,7 @@ impl SettingsApp {
             pointer: (0.0, 0.0),
             glow_y: Spring::new(0.0, 420.0, 34.0),
             glow: Spring::new(0.0, 200.0, 26.0),
+            accent: theme::accent(),
             dirty: true,
         };
         app.glow_y = Spring::new(app.row_center(0) as f32, 420.0, 34.0);
@@ -254,7 +256,8 @@ impl App for SettingsApp {
         }
 
         self.dirty |= self.tempo.step(dt) | self.bounce.step(dt) | self.seconds.step(dt) | self.twelve.step(dt);
-        self.dirty |= theme::accent() != theme::accent_goal();
+        self.dirty |= self.accent != theme::accent();
+        self.accent = theme::accent();
         let springs = [&mut self.glow, &mut self.glow_y, &mut self.sky_ring];
         for spring in springs.into_iter().chain(self.skies.iter_mut()) {
             if spring.is_resting() {

@@ -7,7 +7,7 @@ use crate::input::{Key, KeyBatch, Snapshot};
 use crate::sky::Sky;
 use crate::theme;
 use crate::widgets::{self, RollingClock};
-use crate::wm::WindowManager;
+use crate::wm::{Pointer, WindowManager};
 
 #[derive(PartialEq, Copy, Clone)]
 enum ShellMode {
@@ -115,6 +115,10 @@ impl Scene {
         let out = self.damage;
         self.damage.clear();
         out
+    }
+
+    pub fn stale_ink(&self) -> Option<(&'static str, usize, usize)> {
+        if self.mode == ShellMode::Locked { None } else { self.windows.stale_ink() }
     }
 
     fn follow_sky(&mut self) {
@@ -366,7 +370,7 @@ impl Scene {
             if click {
                 self.spawn_ripple(cursor.0, cursor.1);
             }
-            if input.keys.iter().any(|e| e.pressed) || click {
+            if input.keys.iter().any(|e| e.pressed && !e.mods.ctrl) || click {
                 self.begin_unlock();
             }
         } else {
@@ -377,16 +381,15 @@ impl Scene {
             let state = self.dock_state();
             self.dock.set_presence(self.chrome_t());
             let action = self.dock.update(dt, cursor, click, held, &state, interactive);
-            let mut taken = self.apply_dock(action);
-            if click && !taken && self.chrome_hit(cursor.0, cursor.1) {
-                taken = true;
-            }
+            let covered = self.chrome_hit(cursor.0, cursor.1) || self.dock.covers(cursor.0, cursor.1);
+            let taken = self.apply_dock(action) || self.chrome_hit(cursor.0, cursor.1);
             let for_apps = if self.mode == ShellMode::Locking {
                 KeyBatch::EMPTY
             } else {
                 self.handle_shortcuts(&input.keys)
             };
-            self.windows.update(dt, cursor, click && !taken, held, input.wheel, &for_apps);
+            let pointer = Pointer { at: cursor, clicked: click && !taken, held, wheel: input.wheel, covered };
+            self.windows.update(dt, &pointer, &for_apps);
             while let Some(kind) = self.windows.take_poured() {
                 self.dock.swallow(kind.slot());
             }
@@ -404,6 +407,7 @@ impl Scene {
             if self.lock.is_done() {
                 self.mode = ShellMode::Locked;
                 self.dock.vanish();
+                self.windows.finish_genies();
             }
         }
         if self.mode == ShellMode::Unlocking {

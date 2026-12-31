@@ -41,6 +41,15 @@ impl Surface {
         self.clip = self.full_rect();
     }
 
+    pub fn grow(&mut self, width: usize, height: usize) {
+        let mut larger = Surface::new(width.max(self.width), height.max(self.height));
+        for (row, old) in self.pixels.chunks_exact(self.width.max(1)).enumerate() {
+            larger.pixels[row * larger.width..][..self.width].copy_from_slice(old);
+        }
+        larger.inked[..self.height].copy_from_slice(&self.inked);
+        *self = larger;
+    }
+
     pub fn full_rect(&self) -> Rect {
         Rect::new(0, 0, self.width as i32, self.height as i32)
     }
@@ -106,6 +115,12 @@ impl Surface {
         if (x1 as u16) > span.1 {
             span.1 = x1 as u16;
         }
+    }
+
+    pub fn first_difference(&self, other: &Surface) -> Option<(usize, usize)> {
+        let differs = |(a, b): (&Color, &Color)| a != b && (a.a > 0 || b.a > 0);
+        let index = self.pixels.iter().zip(&other.pixels).position(differs)?;
+        Some((index % self.width, index / self.width))
     }
 
     #[inline(always)]

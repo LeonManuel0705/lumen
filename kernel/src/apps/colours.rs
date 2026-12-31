@@ -47,6 +47,7 @@ pub struct ColoursApp {
     wobble: Spring,
     swatches: [Spring; SWATCHES.len()],
     grab: Grab,
+    gripped: Grab,
     field: Surface,
     bar: Surface,
     field_hue: Color,
@@ -68,6 +69,7 @@ impl ColoursApp {
             wobble: Spring::new(0.0, 260.0, 11.0),
             swatches: [HOVER; SWATCHES.len()],
             grab: Grab::None,
+            gripped: Grab::None,
             field: Surface::new(1, 1),
             bar: Surface::new(1, 1),
             field_hue: Color::TRANSPARENT,
@@ -182,6 +184,9 @@ impl ColoursApp {
         } else {
             Grab::None
         };
+        if self.grab != Grab::None {
+            self.gripped = self.grab;
+        }
         if let Some(i) = self.hovered(at) {
             self.swatches[i].nudge(-14.0);
             self.aim(SWATCHES[i]);
@@ -208,7 +213,7 @@ impl ColoursApp {
             self.aim(from_hsv(rng::unit() * HUES, 0.35 + rng::unit() * 0.45, 0.85 + rng::unit() * 0.15));
         }
         if pressed(Key::Space) {
-            let goal = theme::accent_goal();
+            let goal = from_hsv(self.hue.target, self.saturation.target, self.value.target);
             let next = SWATCHES.iter().position(|c| near(*c, goal)).map_or(0, |i| (i + 1) % SWATCHES.len());
             self.aim(SWATCHES[next]);
         }
@@ -292,12 +297,12 @@ impl App for ColoursApp {
 
         let place = |t: f32, from: i32, to: i32| from + (t.clamp(0.0, 1.0) * (to - from) as f32 + 0.5) as i32;
         let hue_x = place(self.hue.current / HUES, bar.x0, bar.x1);
-        self.draw_handle(surface, (hue_x, (bar.y0 + bar.y1) / 2), self.field_hue, self.grab == Grab::Bar);
+        self.draw_handle(surface, (hue_x, (bar.y0 + bar.y1) / 2), self.field_hue, self.gripped == Grab::Bar);
         let at = (
             place(self.saturation.current, field.x0, field.x1),
             place(1.0 - self.value.current, field.y0, field.y1),
         );
-        self.draw_handle(surface, at, self.shown, self.grab == Grab::Field);
+        self.draw_handle(surface, at, self.shown, self.gripped == Grab::Field);
 
         let cx = self.side_center();
         let cy = MARGIN + DROP as i32 + 8;

@@ -9,6 +9,7 @@ const GRAVITY: f32 = 1800.0;
 const MOON_GRAVITY: f32 = 600.0;
 const HEAVY_FACTOR: f32 = 2.0;
 const RADIUS: f32 = 24.0;
+const HALO: f32 = 1.18;
 const WALL_DAMPING: f32 = 0.88;
 const FLOOR_DAMPING: f32 = 0.84;
 const SUPERBALL_DAMPING: f32 = 0.985;
@@ -88,21 +89,20 @@ impl BallApp {
         }
     }
 
+    fn radii(&self) -> (i32, i32) {
+        let stretch = self.squash.current.clamp(-18.0, 18.0) * 0.012;
+        let pulse = self.pulse.current.clamp(0.7, 1.4);
+        ((RADIUS * (1.0 - stretch) * pulse) as i32, (RADIUS * (1.0 + stretch) * pulse) as i32)
+    }
+
     fn ink(&self) -> Rect {
-        let mut r = Rect::new(i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        let spot = |x: f32, y: f32| Rect::from_size(x as i32, y as i32, 1, 1);
+        let mut r = spot(self.x, self.y);
         if !self.trail_hidden {
-            for (tx, ty) in self.trail.iter() {
-                r.x0 = r.x0.min(*tx as i32);
-                r.y0 = r.y0.min(*ty as i32);
-                r.x1 = r.x1.max(*tx as i32);
-                r.y1 = r.y1.max(*ty as i32);
-            }
+            r = self.trail.iter().fold(r, |all, (x, y)| all.union(&spot(*x, *y)));
         }
-        r.x0 = r.x0.min(self.x as i32);
-        r.y0 = r.y0.min(self.y as i32);
-        r.x1 = r.x1.max(self.x as i32);
-        r.y1 = r.y1.max(self.y as i32);
-        let pad = (RADIUS * 1.18 * 1.4) as i32 + 3;
+        let (rx, ry) = self.radii();
+        let pad = (rx.max(ry).max(RADIUS as i32) as f32 * HALO) as i32 + 3;
         let r = r.expand(pad);
         let shadow_half = (RADIUS * 1.3) as i32 + 4;
         let floor = Rect::new(
@@ -484,13 +484,10 @@ impl App for BallApp {
             );
         }
 
-        let stretch = self.squash.current.clamp(-18.0, 18.0) * 0.012;
-        let pulse = self.pulse.current.clamp(0.7, 1.4);
-        let rx = (RADIUS * (1.0 - stretch) * pulse) as i32;
-        let ry = (RADIUS * (1.0 + stretch) * pulse) as i32;
+        let (rx, ry) = self.radii();
         let (cx, cy) = (self.x as i32, self.y as i32);
 
-        shapes::fill_ellipse(surface, cx, cy, (rx as f32 * 1.18) as i32, (ry as f32 * 1.18) as i32, accent.with_alpha(80));
+        shapes::fill_ellipse(surface, cx, cy, (rx as f32 * HALO) as i32, (ry as f32 * HALO) as i32, accent.with_alpha(80));
         shapes::fill_ellipse(surface, cx, cy, rx, ry, accent);
         shapes::fill_ellipse(surface, cx - rx / 3, cy - ry / 3, rx / 3, ry / 3, Color::rgba(255, 255, 255, 200));
     }

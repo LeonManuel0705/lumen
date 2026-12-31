@@ -185,6 +185,9 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             if let Some((x, y)) = display::verify(|fb| scene.draw(fb)) {
                 serial_println!("[lumen] stale pixel at {},{}: damage missed a region", x, y);
             }
+            if let Some((app, x, y)) = scene.stale_ink() {
+                serial_println!("[lumen] stale pixel inside {} at {},{}: the app did not claim it", app, x, y);
+            }
             verify_cycles += arch::cycles() - started;
         }
 
@@ -194,11 +197,12 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             let elapsed = (arch::cycles() - window_start).saturating_sub(verify_cycles);
             let per_tick = elapsed.max(1) / (now - fps_window).max(1);
             serial_println!(
-                "[lumen] {} fps, {}% busy, {} late, peak {}% of a tick",
+                "[lumen] {} fps, {}% busy, {} late, peak {}% of a tick, heap peak {} MiB",
                 (frames as f32 / secs) as u32,
                 busy_cycles * 100 / elapsed.max(1),
                 late_frames,
-                peak_cycles * 100 / per_tick.max(1)
+                peak_cycles * 100 / per_tick.max(1),
+                mem::heap::ALLOCATOR.stats().peak / 1024 / 1024
             );
             frames = 0;
             late_frames = 0;

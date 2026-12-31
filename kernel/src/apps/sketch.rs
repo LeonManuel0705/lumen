@@ -24,7 +24,6 @@ const FAST: f32 = 2200.0;
 const SPACING: f32 = 1.4;
 const FALL_GRAVITY: f32 = 2600.0;
 const UNWIND_SECONDS: f32 = 0.32;
-const MAX_STROKES: usize = 240;
 const SHEET_GRAIN: usize = 256;
 
 const INKS: [Color; 5] = [
@@ -63,6 +62,21 @@ impl Stroke {
     }
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+struct Ring {
+    x: i32,
+    y: i32,
+    r: i32,
+    color: Color,
+}
+
+impl Ring {
+    fn bounds(&self) -> Rect {
+        let reach = self.r + 2;
+        Rect::new(self.x - reach, self.y - reach, self.x + reach, self.y + reach)
+    }
+}
+
 struct Falling {
     sheet: Surface,
     y: f32,
@@ -84,8 +98,8 @@ pub struct SketchApp {
     buttons: [Spring; BUTTONS],
     unwinding: Option<(Stroke, f32)>,
     falling: Option<Falling>,
-    preview: Rect,
-    cursor: Option<(i32, i32)>,
+    ring: Option<Ring>,
+    accent: Color,
     dirty: Rect,
 }
 
@@ -107,8 +121,8 @@ impl SketchApp {
             buttons: [HOVER; BUTTONS],
             unwinding: None,
             falling: None,
-            preview: Rect::EMPTY,
-            cursor: None,
+            ring: None,
+            accent: theme::accent(),
             dirty: Rect::EMPTY,
         }
     }
@@ -159,9 +173,6 @@ impl SketchApp {
         self.pen.1.current = y;
         self.pen.1.velocity = 0.0;
         self.width_now = self.size.target * 0.8;
-        if self.strokes.len() == MAX_STROKES {
-            self.strokes.remove(0);
-        }
         let dabs = Vec::from([Dab::new(x, y, self.width_now)]);
         self.strokes.push(Stroke { color: self.color(), dabs });
         self.inked_to = (x, y);
@@ -182,8 +193,19 @@ impl SketchApp {
         if (now.0 - self.inked_to.0).abs() + (now.1 - self.inked_to.1).abs() < SPACING {
             return;
         }
-        self.inked_to = now;
-        let dab = Dab::new(now.0, now.1, self.width_now);
+        self.lay_dab(now);
+    }
+
+    fn finish_stroke(&mut self, at: (f32, f32)) {
+        self.drawing = false;
+        if at != self.inked_to {
+            self.lay_dab(at);
+        }
+    }
+
+    fn lay_dab(&mut self, at: (f32, f32)) {
+        self.inked_to = at;
+        let dab = Dab::new(at.0, at.1, self.width_now);
         if let Some(stroke) = self.strokes.last_mut() {
             stroke.dabs.push(dab);
             let last = stroke.dabs.len() - 1;
@@ -285,7 +307,8 @@ impl SketchApp {
                 stirring = true;
             }
         }
-        if stirring || (self.chosen == ACCENT && theme::accent() != theme::accent_goal()) {
+        if stirring || self.accent != theme::accent() {
+            self.accent = theme::accent();
             self.touch(self.tray().expand(4));
         }
 
@@ -307,15 +330,17 @@ impl SketchApp {
         }
 
         self.size.step(dt);
-        self.cursor = (input.hovering && !self.drawing && !self.on_tray(input.cursor))
-            .then_some((input.cursor.0 as i32, input.cursor.1 as i32));
-        let preview = self.cursor.map_or(Rect::EMPTY, |(x, y)| {
-            let reach = self.size.current as i32 + 5;
-            Rect::new(x - reach, y - reach, x + reach, y + reach)
+        let ring = (input.hovering && !self.drawing && !self.on_tray(input.cursor)).then(|| Ring {
+            x: input.cursor.0 as i32,
+            y: input.cursor.1 as i32,
+            r: (self.size.current + 0.5) as i32 + 2,
+            color: self.color(),
         });
-        if preview != self.preview {
-            self.touch(preview.union(&self.preview));
-            self.preview = preview;
+        if ring != self.ring {
+            for ring in [ring, self.ring].into_iter().flatten() {
+                self.touch(ring.bounds());
+            }
+            self.ring = ring;
         }
     }
 }
@@ -336,8 +361,11 @@ impl App for SketchApp {
         self.falling = None;
         if width > self.sheet.width() || height > self.sheet.height() {
             let roomy = |need: usize, have: usize| need.max(have).next_multiple_of(SHEET_GRAIN);
-            self.sheet.resize(roomy(width, self.sheet.width()), roomy(height, self.sheet.height()));
-            self.redraw_sheet(self.sheet.full_rect());
+            let old = self.sheet.full_rect();
+            self.sheet.grow(roomy(width, self.sheet.width()), roomy(height, self.sheet.height()));
+            let new = self.sheet.full_rect();
+            self.redraw_sheet(Rect::new(old.x1, 0, new.x1, old.y1));
+            self.redraw_sheet(Rect::new(0, old.y1, new.x1, new.y1));
         }
         self.touch(self.everything());
     }
@@ -350,11 +378,10 @@ impl App for SketchApp {
                 None => {}
             }
         }
-        if !input.held {
-            self.drawing = false;
-        }
-        if self.drawing {
-            self.extend_stroke(dt, input.cursor);
+        if self.drawing && input.held {
+            self.extend_stroke(dt / theme::tempo(), input.cursor);
+        } else if self.drawing {
+            self.finish_stroke(input.cursor);
         }
         self.handle_keys(input);
         self.animate(dt, input);
@@ -370,9 +397,8 @@ impl App for SketchApp {
         if let Some(falling) = self.falling.as_ref() {
             falling.sheet.blit(surface, 0, falling.y as i32, 255);
         }
-        if let Some((x, y)) = self.cursor {
-            let r = (self.size.current + 0.5) as i32;
-            shapes::stroke_circle(surface, x, y, r + 2, 1, self.color().with_alpha(170));
+        if let Some(Ring { x, y, r, color }) = self.ring {
+            shapes::stroke_circle(surface, x, y, r, 1, color.with_alpha(170));
         }
         self.draw_tray(surface);
     }

@@ -22,6 +22,7 @@ const SMALLEST_CONTENT: i32 = 48;
 const TINT_REST: f32 = 92.0;
 const TINT_FOCUS: f32 = 20.0;
 const ARRIVAL_KICK: f32 = 16.0;
+const VIEW_MARGIN: f32 = 8.0;
 const TINT_STEPS: f32 = 4.0;
 const DOT_REST: Color = Color::rgba(255, 255, 255, 150);
 const DOT_CLOSE: Color = Color::rgb(255, 120, 130);
@@ -94,6 +95,11 @@ impl Window {
         }
     }
 
+    fn smallest(&self) -> (i32, i32) {
+        let (w, h) = self.kind.min_content_size();
+        (w as i32, h as i32)
+    }
+
     pub fn outer_size((content_w, content_h): (i32, i32)) -> (i32, i32) {
         (content_w + CONTENT_INSET * 2, content_h + TITLE_BAR + CONTENT_INSET)
     }
@@ -108,6 +114,11 @@ impl Window {
 
     pub fn placement(&self) -> Placement {
         Placement { at: (self.x, self.y), content: self.content_size() }
+    }
+
+    pub fn opening(&self) -> Placement {
+        let (content_w, content_h) = self.kind.content_size();
+        Placement { at: self.home, content: (content_w as i32, content_h as i32) }
     }
 
     fn presentation(&self) -> (f32, u8) {
@@ -188,8 +199,8 @@ impl Window {
         crate::serial_println!("[wm] window {} restored", self.id);
     }
 
-    fn finish_genie(&mut self) -> bool {
-        let Some(genie) = self.genie.as_ref().filter(|g| g.is_done()) else { return false };
+    pub fn finish_genie(&mut self) -> bool {
+        let Some(genie) = self.genie.as_ref() else { return false };
         let leaving = genie.leaving;
         self.genie = None;
         self.moved = true;
@@ -210,7 +221,13 @@ impl Window {
 
     pub fn visual(&self) -> [f32; 4] {
         let [dx, dy, dw, dh] = self.glide.offset();
-        [self.x + dx, self.y + dy, self.width as f32 + dw, self.height as f32 + dh]
+        let (least_w, least_h) = Self::outer_size(self.smallest());
+        [
+            self.x + dx,
+            self.y + dy,
+            (self.width as f32 + dw).max(least_w as f32),
+            (self.height as f32 + dh).max(least_h as f32),
+        ]
     }
 
     fn frame_rect(&self) -> (i32, i32, i32, i32) {
@@ -288,37 +305,63 @@ impl Window {
         self.y = y.clamp(TOP_BAR_FLOOR, max_y);
     }
 
-    pub fn glide_to(&mut self, (x, y): (f32, f32), screen: (f32, f32)) {
-        let from = (self.x, self.y);
-        self.place(x, y, screen);
-        self.glide.shift([from.0 - self.x, from.1 - self.y, 0.0, 0.0]);
+    pub fn outline(&self) -> [f32; 4] {
+        [self.x, self.y, self.width as f32, self.height as f32]
     }
 
-    pub fn glide_to_size(&mut self, content: (i32, i32), screen: (f32, f32)) {
-        let from = (self.width, self.height);
-        self.set_size(content, screen);
-        self.glide
-            .shift([0.0, 0.0, (from.0 - self.width) as f32, (from.1 - self.height) as f32]);
+    pub fn glide_from(&mut self, from: [f32; 4]) {
+        let now = self.outline();
+        self.glide.shift(core::array::from_fn(|i| from[i] - now[i]));
+    }
+
+    pub fn glide_to(&mut self, (x, y): (f32, f32), screen: (f32, f32)) {
+        let from = self.outline();
+        self.place(x, y, screen);
+        self.glide_from(from);
+    }
+
+    pub fn glide_onto(&mut self, to: Placement, screen: (f32, f32)) {
+        let from = self.outline();
+        self.fit(to.content, (screen.0, screen.1 - TOP_BAR_FLOOR));
+        self.place(to.at.0, to.at.1, screen);
+        self.glide_from(from);
     }
 
     pub fn glide_into(&mut self, area: [f32; 4], screen: (f32, f32)) {
-        self.glide_to((area[0], area[1]), screen);
-        self.glide_to_size(Self::inner_size(area[2], area[3]), screen);
+        self.glide_onto(Placement { at: (area[0], area[1]), content: Self::inner_size(area[2], area[3]) }, screen);
     }
 
-    pub fn glide_back(&mut self, to: Placement, screen: (f32, f32)) {
-        self.glide_to(to.at, screen);
-        self.glide_to_size(to.content, screen);
+    pub fn fills(&self, area: [f32; 4]) -> bool {
+        self.outline().iter().zip(area).all(|(side, goal)| (side - goal).abs() < 1.5)
     }
 
-    pub fn set_size(&mut self, (content_w, content_h): (i32, i32), screen: (f32, f32)) {
-        let (min_w, min_h) = self.kind.min_content_size();
-        let max_w = ((screen.0 - self.x) as i32 - CONTENT_INSET * 2).max(min_w as i32);
-        let max_h = ((screen.1 - self.y) as i32 - TITLE_BAR - CONTENT_INSET).max(min_h as i32);
-        (self.width, self.height) = Self::outer_size((
-            content_w.clamp(min_w as i32, max_w),
-            content_h.clamp(min_h as i32, max_h),
-        ));
+    pub fn glide_to_size(&mut self, content: (i32, i32), screen: (f32, f32)) {
+        if content == self.content_size() {
+            return;
+        }
+        let from = self.outline();
+        self.before_snap = None;
+        self.fit(content, (screen.0, screen.1 - TOP_BAR_FLOOR));
+        let x = self.x.min(screen.0 - self.width as f32 - VIEW_MARGIN).max(VIEW_MARGIN);
+        let y = self.y.min(screen.1 - self.height as f32 - VIEW_MARGIN);
+        self.place(x, y, screen);
+        self.glide_from(from);
+    }
+
+    pub fn grow(&mut self, content: (i32, i32), screen: (f32, f32)) {
+        self.before_snap = None;
+        self.fit(content, (screen.0 - self.x.max(0.0), screen.1 - self.y));
+        self.place(self.x, self.y, screen);
+    }
+
+    pub fn fitted(&self, (content_w, content_h): (i32, i32), room: (f32, f32)) -> (i32, i32) {
+        let (min_w, min_h) = self.smallest();
+        let (max_w, max_h) = Self::inner_size(room.0, room.1);
+        Self::outer_size((content_w.clamp(min_w, max_w.max(min_w)), content_h.clamp(min_h, max_h.max(min_h))))
+    }
+
+    pub fn fit(&mut self, content: (i32, i32), room: (f32, f32)) {
+        (self.width, self.height) = self.fitted(content, room);
     }
 
     fn fit_surface(&mut self) {
@@ -335,8 +378,7 @@ impl Window {
     }
 
     pub fn reset_size(&mut self, screen: (f32, f32)) {
-        let (content_w, content_h) = self.kind.content_size();
-        self.glide_to_size((content_w as i32, content_h as i32), screen);
+        self.glide_to_size(self.opening().content, screen);
     }
 
     pub fn animate(&mut self, dt: f32, focused: bool, dragged: bool) -> bool {
@@ -367,7 +409,7 @@ impl Window {
         if let Some(genie) = self.genie.as_mut() {
             genie.step(dt);
         }
-        let poured = self.finish_genie();
+        let poured = self.genie.as_ref().is_some_and(|g| g.is_done()) && self.finish_genie();
         self.fit_surface();
 
         let after = self.painted();
@@ -430,6 +472,16 @@ impl Window {
         self.content_damage = self
             .content_damage
             .union(&changed.translate(ox as i32, oy as i32));
+    }
+
+    pub fn stale_ink(&self) -> Option<(usize, usize)> {
+        if self.first_frame || self.genie.is_some() || !self.is_present() {
+            return None;
+        }
+        let mut fresh = Surface::new(self.surface.width(), self.surface.height());
+        self.app.draw(&mut fresh);
+        fresh.round_corners(CORNER - CONTENT_INSET, false, true);
+        fresh.first_difference(&self.surface)
     }
 
     pub fn take_damage(&mut self) -> Rect {

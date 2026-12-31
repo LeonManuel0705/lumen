@@ -238,6 +238,10 @@ impl Dock {
         (slot < SLOTS).then_some(slot)
     }
 
+    pub fn covers(&self, px: f32, py: f32) -> bool {
+        self.on_panel(px, py) || self.slot_at(px, py).is_some()
+    }
+
     fn on_panel(&self, px: f32, py: f32) -> bool {
         px >= self.panel.x0 as f32 && px < self.panel.x1 as f32 && py >= self.panel.y0 as f32 && py < self.panel.y1 as f32
     }
@@ -485,7 +489,7 @@ impl Dock {
         }
 
         let slot = (self.tip_slot as usize).min(SLOTS - 1);
-        let alpha = qu(self.tip_alpha.current.clamp(0.0, 1.0) * 255.0);
+        let alpha = qu(self.tip_alpha.current.clamp(0.0, 1.0) * self.presence * 255.0);
         let mag = self.slots[slot].mag.current.clamp(0.0, 1.0);
         self.tip_vis = if alpha < 4 {
             TipVisual::default()

@@ -43,7 +43,9 @@ impl Glide {
     }
 
     pub fn hold_for(&mut self, seconds: f32) {
-        self.hold = seconds;
+        if !self.resting {
+            self.hold = seconds;
+        }
     }
 
     pub fn step(&mut self, dt: f32) {

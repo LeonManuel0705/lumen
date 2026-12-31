@@ -1,5 +1,5 @@
 use crate::anim::Spring;
-use crate::gfx::{font_data, Canvas, Color, Rect, Surface};
+use crate::gfx::{font_data, text, Canvas, Color, Rect, Surface};
 use crate::input::Key;
 use crate::widgets::{self, RollingClock};
 
@@ -14,6 +14,7 @@ const SHAKE_KICK: f32 = 260.0;
 const SHAKE_LIFT: f32 = -200.0;
 const TICK_HOP: f32 = -90.0;
 const DROP_KICK: f32 = 640.0;
+const CAPTION_DROP: i32 = 34;
 
 pub struct ClockApp {
     clock: RollingClock,
@@ -49,6 +50,10 @@ impl ClockApp {
             height: height as i32,
         }
     }
+
+    fn caption(&self) -> &'static str {
+        if self.clock.is_twelve_hour() { "Ortszeit, 12 Stunden" } else { "Ortszeit" }
+    }
 }
 
 impl App for ClockApp {
@@ -59,12 +64,13 @@ impl App for ClockApp {
     fn painted(&mut self) -> Option<Rect> {
         let digit_h = self.clock.digit_height();
         let baseline = self.height / 2 + digit_h / 2 - 8;
-        let half = self.clock.width() / 2 + 8 + SWAY_REACH as i32;
+        let caption_width = text::measure(&font_data::FONT_UI, self.caption());
+        let half = self.clock.width().max(caption_width) / 2 + 8 + SWAY_REACH as i32;
         Some(Rect::new(
             self.width / 2 - half,
             baseline - digit_h - digit_h,
             self.width / 2 + half,
-            baseline + digit_h,
+            baseline + CAPTION_DROP - font_data::FONT_UI.descent as i32 + 2,
         ))
     }
 
@@ -169,7 +175,6 @@ impl App for ClockApp {
         if self.caption_hidden {
             return;
         }
-        let caption = if self.clock.is_twelve_hour() { "Ortszeit, 12 Stunden" } else { "Ortszeit" };
-        widgets::text_embossed(surface, &font_data::FONT_UI, caption, cx, baseline + 34, 150);
+        widgets::text_embossed(surface, &font_data::FONT_UI, self.caption(), cx, baseline + CAPTION_DROP, 150);
     }
 }
