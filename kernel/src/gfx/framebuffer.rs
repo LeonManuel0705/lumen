@@ -232,7 +232,7 @@ fn encode(slot: &mut [u8], fmt: PixelFormat, c: Color) {
 }
 
 #[inline(always)]
-fn decode(slot: &[u8], fmt: PixelFormat) -> Color {
+pub fn decode(slot: &[u8], fmt: PixelFormat) -> Color {
     match fmt {
         PixelFormat::Rgb => Color::rgb(slot[0], slot[1], slot[2]),
         PixelFormat::Bgr => Color::rgb(slot[2], slot[1], slot[0]),

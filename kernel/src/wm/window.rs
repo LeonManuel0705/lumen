@@ -2,9 +2,10 @@ use alloc::boxed::Box;
 
 use crate::anim::{easing, Spring, Tween};
 use crate::apps::{App, AppKind};
-use crate::display::Frame;
+use crate::display::{self, Frame};
 use crate::gfx::{font_data, shapes, text, Canvas, Color, Rect, Surface};
 
+use super::genie::{Flow, Genie};
 use super::glide::Glide;
 use super::TOP_BAR_FLOOR;
 
@@ -13,13 +14,13 @@ pub const CORNER: i32 = 20;
 pub const CONTENT_INSET: i32 = 8;
 const OPEN_SECONDS: f32 = 0.42;
 const CLOSE_SECONDS: f32 = 0.24;
-const MINIMIZE_SECONDS: f32 = 0.24;
 const CLOSE_DOT: i32 = 11;
 const DOT_GAP: i32 = 30;
 const GRIP_SIZE: f32 = 26.0;
 const SMALLEST_CONTENT: i32 = 48;
 const TINT_REST: f32 = 92.0;
 const TINT_FOCUS: f32 = 20.0;
+const ARRIVAL_KICK: f32 = 16.0;
 const TINT_STEPS: f32 = 4.0;
 const DOT_REST: Color = Color::rgba(255, 255, 255, 150);
 const DOT_CLOSE: Color = Color::rgb(255, 120, 130);
@@ -41,14 +42,16 @@ pub struct Window {
     pub home: (f32, f32),
     pub width: i32,
     pub height: i32,
-    pub closing: Option<Tween>,
-    pub minimizing: Option<Tween>,
     pub minimized: bool,
     pub before_snap: Option<Placement>,
     pub lift: Spring,
     pub glide: Glide,
     pub content_damage: Rect,
+    tile: [f32; 4],
     open: Tween,
+    closing: Option<Tween>,
+    genie: Option<Genie>,
+    doomed: bool,
     focus: Spring,
     moved: bool,
     shown: Rect,
@@ -57,7 +60,7 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(id: u32, kind: AppKind, (x, y): (f32, f32), delay: f32) -> Self {
+    pub fn new(id: u32, kind: AppKind, (x, y): (f32, f32), tile: [f32; 4], delay: f32) -> Self {
         let (content_w, content_h) = kind.content_size();
         let (width, height) = Self::outer_size((content_w as i32, content_h as i32));
         Self {
@@ -70,14 +73,16 @@ impl Window {
             home: (x, y),
             width,
             height,
-            closing: None,
-            minimizing: None,
             minimized: false,
             before_snap: None,
             lift: Spring::new(0.0, 190.0, 22.0),
             glide: Glide::new(),
             content_damage: Rect::EMPTY,
+            tile,
             open: Tween::new(OPEN_SECONDS, delay),
+            closing: None,
+            genie: None,
+            doomed: false,
             focus: Spring::new(0.0, 240.0, 28.0),
             moved: true,
             shown: Rect::EMPTY,
@@ -106,7 +111,7 @@ impl Window {
         let t = self.open.t();
         let scale = 0.86 + 0.14 * easing::ease_out_back(t);
         let opacity = easing::ease_out_quad(t);
-        let Some(leave) = self.closing.as_ref().or(self.minimizing.as_ref()) else {
+        let Some(leave) = self.closing.as_ref() else {
             return (scale, (opacity * 255.0) as u8);
         };
         let c = leave.t();
@@ -120,43 +125,79 @@ impl Window {
         self.presentation().0 * (1.0 + 0.02 * self.lift.current.clamp(0.0, 1.5))
     }
 
+    pub fn is_leaving(&self) -> bool {
+        self.closing.is_some() || self.doomed
+    }
+
+    fn is_pouring(&self) -> bool {
+        self.genie.as_ref().is_some_and(|g| g.leaving)
+    }
+
     pub fn is_present(&self) -> bool {
-        self.closing.is_none() && self.minimizing.is_none() && !self.minimized
+        !self.is_leaving() && !self.is_pouring() && !self.minimized
     }
 
     pub fn is_interactive(&self) -> bool {
-        self.is_present() && self.presentation().1 >= 8
+        self.is_present() && self.genie.is_none() && self.presentation().1 >= 8
     }
 
     pub fn begin_close(&mut self) {
-        self.closing = self.minimizing.take().or(Some(Tween::new(CLOSE_SECONDS, 0.0)));
+        if self.genie.is_some() {
+            self.begin_minimize(0.0);
+            self.doomed = true;
+        } else {
+            self.closing = Some(Tween::new(CLOSE_SECONDS, 0.0));
+        }
         crate::serial_println!("[wm] window {} closing", self.id);
     }
 
     pub fn is_gone(&self) -> bool {
-        self.closing.as_ref().is_some_and(|c| c.is_done())
+        self.closing.as_ref().is_some_and(|c| c.is_done()) || (self.doomed && self.minimized)
     }
 
-    pub fn begin_minimize(&mut self) {
-        self.minimizing = Some(Tween::new(MINIMIZE_SECONDS, 0.0));
+    pub fn arrive_again(&mut self, delay: f32) {
+        self.open = Tween::new(OPEN_SECONDS, delay);
+    }
+
+    pub fn begin_minimize(&mut self, delay: f32) {
+        self.open.finish();
+        match self.genie.as_mut() {
+            Some(genie) if !genie.leaving => genie.turn_around(),
+            Some(_) => {}
+            None => self.genie = Some(Genie::pour(delay)),
+        }
         crate::serial_println!("[wm] window {} minimizing", self.id);
     }
 
-    pub fn finish_minimize(&mut self) {
-        if self.minimizing.as_ref().is_some_and(|m| m.is_done()) {
-            self.minimizing = None;
-            self.minimized = true;
-            crate::serial_println!("[wm] window {} minimized", self.id);
+    pub fn restore(&mut self, delay: f32) {
+        match self.genie.as_mut() {
+            Some(genie) if genie.leaving => genie.turn_around(),
+            Some(_) => {}
+            None => self.genie = Some(Genie::rise(delay)),
         }
-    }
-
-    pub fn restore(&mut self) {
-        self.minimizing = None;
         self.minimized = false;
-        self.open = Tween::new(OPEN_SECONDS, 0.0);
-        self.first_frame = true;
         self.moved = true;
         crate::serial_println!("[wm] window {} restored", self.id);
+    }
+
+    fn finish_genie(&mut self) -> bool {
+        let Some(genie) = self.genie.as_ref().filter(|g| g.is_done()) else { return false };
+        let leaving = genie.leaving;
+        self.genie = None;
+        self.moved = true;
+        if leaving {
+            self.minimized = true;
+            crate::serial_println!("[wm] window {} minimized", self.id);
+        } else {
+            self.first_frame = true;
+            self.lift.nudge(ARRIVAL_KICK);
+        }
+        leaving
+    }
+
+    fn flow(&self) -> Option<(&Genie, Flow)> {
+        let genie = self.genie.as_ref()?;
+        Some((genie, genie.flow(self.visual(), self.tile)))
     }
 
     pub fn visual(&self) -> [f32; 4] {
@@ -221,7 +262,14 @@ impl Window {
     }
 
     pub fn painted(&self) -> Rect {
+        if self.minimized {
+            return Rect::EMPTY;
+        }
         let (x, y, w, h) = self.frame_rect();
+        if let Some((genie, flow)) = self.flow() {
+            let shape = flow.bounds();
+            return if genie.shadow() > 0 { shape.union(&shapes::shadow_bounds(x, y, w, h)) } else { shape };
+        }
         Rect::from_size(x, y, w, h).union(&shapes::shadow_bounds(x, y, w, h))
     }
 
@@ -283,7 +331,7 @@ impl Window {
         self.glide_to_size((content_w as i32, content_h as i32), screen);
     }
 
-    pub fn animate(&mut self, dt: f32, focused: bool, dragged: bool) {
+    pub fn animate(&mut self, dt: f32, focused: bool, dragged: bool) -> bool {
         let before = self.shown;
         self.lift.set_target(if dragged { 1.0 } else { 0.0 });
         self.focus.set_target(if focused { 1.0 } else { 0.0 });
@@ -292,7 +340,7 @@ impl Window {
             || !self.lift.is_resting()
             || !self.focus.is_resting()
             || self.closing.is_some()
-            || self.minimizing.is_some();
+            || self.genie.is_some();
 
         self.open.step(dt);
         self.glide.step(dt);
@@ -304,9 +352,13 @@ impl Window {
         if self.focus.is_settled(0.01) {
             self.focus.rest();
         }
-        if let Some(leave) = self.closing.as_mut().or(self.minimizing.as_mut()) {
+        if let Some(leave) = self.closing.as_mut() {
             leave.step(dt);
         }
+        if let Some(genie) = self.genie.as_mut() {
+            genie.step(dt);
+        }
+        let poured = self.finish_genie();
         self.fit_surface();
 
         let after = self.painted();
@@ -315,13 +367,43 @@ impl Window {
         if self.moved {
             self.content_damage = self.content_damage.union(&before).union(&after);
         }
+        poured
     }
 
     fn is_open_done(&self) -> bool {
         self.open.t() >= 1.0
     }
 
-    pub fn render_surface(&mut self) {
+    pub fn refresh(&mut self) {
+        if self.is_leaving() && self.genie.is_none() || self.minimized {
+            return;
+        }
+        if self.genie.as_ref().is_some_and(|g| g.portrait.is_some()) {
+            return;
+        }
+        self.render_surface();
+        if self.genie.is_some() {
+            if !self.is_pouring() {
+                self.focus.rest();
+            }
+            let portrait = self.portrait();
+            if let Some(genie) = self.genie.as_mut() {
+                genie.portrait = Some(portrait);
+            }
+        }
+    }
+
+    fn portrait(&self) -> Surface {
+        let [x, y, _, _] = self.visual();
+        let (w, h) = (self.width, self.height);
+        let mut portrait = Surface::new(w as usize, h as usize);
+        display::copy_glass(&mut portrait, x as i32, y as i32, self.glass_tint());
+        portrait.round_corners(CORNER, true, true);
+        self.draw_face(&mut portrait, (0, 0, w, h), 1.0, 255);
+        portrait
+    }
+
+    fn render_surface(&mut self) {
         let full = self.surface.full_rect();
         let ink = if self.first_frame { Some(full) } else { self.app.painted() };
         self.first_frame = false;
@@ -354,12 +436,23 @@ impl Window {
         let (x, y, w, h) = self.frame_rect();
         let scale = self.scale();
         let radius = (CORNER as f32 * scale) as i32;
-
-        if opacity >= 150 {
-            shapes::drop_shadow(frame, x, y, w, h, radius);
+        if let Some((genie, _)) = self.flow() {
+            shapes::drop_shadow(frame, x, y, w, h, radius, genie.shadow());
+            self.draw_pouring(frame, i32::MIN);
+            return;
         }
+
+        shapes::drop_shadow(frame, x, y, w, h, radius, opacity);
         frame.glass_fill(x, y, w, h, radius, self.glass_tint(), opacity);
         self.draw_face(frame, (x, y, w, h), scale, opacity);
+    }
+
+    pub fn draw_pouring(&self, frame: &mut Frame, from_y: i32) {
+        if let Some((genie, flow)) = self.flow() {
+            if let Some(portrait) = genie.portrait.as_ref() {
+                flow.draw(frame, portrait, from_y);
+            }
+        }
     }
 
     fn glass_tint(&self) -> Color {

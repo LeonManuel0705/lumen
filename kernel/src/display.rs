@@ -4,7 +4,8 @@ use bootloader_api::info::{FrameBuffer as BootFb, FrameBufferInfo, PixelFormat a
 use spin::Mutex;
 
 use crate::gfx::color::mul255;
-use crate::gfx::{shapes, Canvas, Color, Damage, Framebuffer, Rect};
+use crate::gfx::framebuffer::decode;
+use crate::gfx::{shapes, Canvas, Color, Damage, Framebuffer, Rect, Surface};
 
 const GLASS_RADIUS: usize = 16;
 const GLASS_PASSES: usize = 2;
@@ -275,6 +276,25 @@ pub fn dimensions() -> Option<(usize, usize)> {
         let stride = d.info.stride * d.info.bytes_per_pixel;
         (d.info.width, d.info.height.min(d.back.len() / stride.max(1)))
     })
+}
+
+pub fn copy_glass(into: &mut Surface, x: i32, y: i32, tint: Color) {
+    let guard = DISPLAY.lock();
+    let Some(display) = guard.as_ref() else { return };
+    let Some(plane) = display.planes.iter().find(|p| p.tint == tint) else { return };
+    let info = display.info;
+    let bpp = info.bytes_per_pixel;
+    let stride = info.stride * bpp;
+    let last_col = info.width as i32 - 1;
+    let last_row = (plane.pixels.len() / stride.max(1)) as i32 - 1;
+    for row in 0..into.height() {
+        let sy = (y + row as i32).clamp(0, last_row) as usize;
+        let source = &plane.pixels[sy * stride..(sy + 1) * stride];
+        for (col, slot) in into.row_mut(row).iter_mut().enumerate() {
+            let sx = (x + col as i32).clamp(0, last_col) as usize;
+            *slot = decode(&source[sx * bpp..(sx + 1) * bpp], info.pixel_format);
+        }
+    }
 }
 
 pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {

@@ -56,6 +56,7 @@ pub struct Scene {
     date_len: usize,
     windows: WindowManager,
     dock: Dock,
+    greeted: bool,
     damage: Damage,
     last_cursor: (i32, i32),
     last_tint: Color,
@@ -68,6 +69,7 @@ impl Scene {
         let h = height as f32;
         let mid_x = w * 0.5;
         let mid_y = h * 0.5;
+        let dock = Dock::new(width as i32, height as i32);
         Self {
             width: w,
             height: h,
@@ -88,8 +90,9 @@ impl Scene {
             unlock: Tween::new(0.55, 0.0),
             date_buf: [0; 48],
             date_len: 0,
-            windows: WindowManager::new(w, h),
-            dock: Dock::new(width as i32, height as i32),
+            windows: WindowManager::new(w, h, dock.tiles()),
+            dock,
+            greeted: false,
             damage: Damage::new(width as i32, height as i32),
             last_cursor: (mid_x as i32, mid_y as i32),
             last_tint: Color::LUMEN_ACCENT,
@@ -179,6 +182,11 @@ impl Scene {
         self.unlock.restart();
         self.clock_entrance.restart();
         self.dock.begin_entrance();
+        if self.greeted {
+            self.windows.arrive_again(0.24, 0.12);
+            return;
+        }
+        self.greeted = true;
         self.windows.open(AppKind::Ball, self.width * 0.19, self.height * 0.28, 0.24);
         self.windows.open(AppKind::Clock, self.width * 0.63, self.height * 0.34, 0.44);
     }
@@ -317,6 +325,9 @@ impl Scene {
             }
             let for_apps = self.handle_shortcuts(&input.keys);
             self.windows.update(dt, cursor, click && !taken, held, &for_apps);
+            while let Some(kind) = self.windows.take_poured() {
+                self.dock.swallow(kind.slot());
+            }
             if let Some((x, y)) = self.dock.take_landing() {
                 self.spawn_ripple_sized(x, y, 10.0, 30.0, 0.42);
             }
@@ -457,7 +468,7 @@ impl Scene {
             .union(&shapes::shadow_bounds(bx, by - bar_lift, bw, bh))
             .intersects(&clip)
         {
-            shapes::drop_shadow(frame, bx, by - bar_lift, bw, bh, 22);
+            shapes::drop_shadow(frame, bx, by - bar_lift, bw, bh, 22, alpha(255));
             frame.glass_fill(bx, by - bar_lift, bw, bh, 22, Color::LUMEN_CARD.with_alpha(130), alpha(255));
             shapes::glass_highlights(frame, bx, by - bar_lift, bw, bh, 22, alpha(255));
         }
@@ -507,7 +518,11 @@ impl Scene {
             self.windows.draw(fb);
         }
         self.draw_chrome(fb);
-        self.dock.draw(fb);
+        self.dock.draw_panel(fb);
+        if self.mode != ShellMode::Locked {
+            self.windows.draw_pouring(fb, self.dock.panel_top());
+        }
+        self.dock.draw_icons(fb);
         if self.mode != ShellMode::Locked {
             self.draw_top_clock(fb);
         }

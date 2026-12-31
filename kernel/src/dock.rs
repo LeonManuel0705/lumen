@@ -26,6 +26,8 @@ const SHAKE_DUR: f32 = 0.44;
 const SHAKE_AMP: f32 = 9.0;
 const GRAVITY: f32 = 2600.0;
 const TIP_DWELL: f32 = 0.26;
+const TILE_INSET: f32 = 9.0;
+const SWALLOW_KICK: f32 = 15.0;
 
 const APPS: [Option<AppKind>; SLOTS] = [
     Some(AppKind::Ball),
@@ -291,6 +293,23 @@ impl Dock {
             self.tip_x.velocity = 0.0;
         }
         action
+    }
+
+    pub fn tiles(&self) -> [[f32; 4]; SLOTS] {
+        core::array::from_fn(|slot| {
+            let side = ICON - TILE_INSET * 2.0;
+            let x = self.home_cx(slot) - side * 0.5;
+            [x, self.baseline() - ICON + TILE_INSET, side, side]
+        })
+    }
+
+    pub fn panel_top(&self) -> i32 {
+        self.panel.y0
+    }
+
+    pub fn swallow(&mut self, slot: usize) {
+        self.slots[slot].squash.nudge(SWALLOW_KICK);
+        self.landing = Some((self.home_cx(slot), self.floor_y() as f32));
     }
 
     pub fn take_landing(&mut self) -> Option<(f32, f32)> {
@@ -571,7 +590,7 @@ impl Dock {
         self.tip_drawn = self.tip_vis;
     }
 
-    pub fn draw(&self, frame: &mut Frame) {
+    pub fn draw_panel(&self, frame: &mut Frame) {
         let panel = self.panel_vis;
         if panel.alpha == 0 {
             return;
@@ -579,11 +598,17 @@ impl Dock {
         let clip = frame.clip();
         if self.panel_bounds(&panel).intersects(&clip) {
             let (dx, dy) = (self.panel.x0, panel.y);
-            shapes::drop_shadow(frame, dx, dy, PANEL_W, PANEL_H, PANEL_R);
+            shapes::drop_shadow(frame, dx, dy, PANEL_W, PANEL_H, PANEL_R, panel.alpha);
             frame.glass_fill(dx, dy, PANEL_W, PANEL_H, PANEL_R, Color::LUMEN_CARD.with_alpha(130), panel.alpha);
             shapes::glass_highlights(frame, dx, dy, PANEL_W, PANEL_H, PANEL_R, panel.alpha);
         }
+    }
 
+    pub fn draw_icons(&self, frame: &mut Frame) {
+        if self.panel_vis.alpha == 0 {
+            return;
+        }
+        let clip = frame.clip();
         for (i, slot) in self.slots.iter().enumerate() {
             let v = slot.vis;
             if !v.live || !self.slot_bounds(&v).intersects(&clip) {

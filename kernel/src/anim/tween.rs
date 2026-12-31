@@ -22,13 +22,19 @@ impl Tween {
         ease(self.t())
     }
 
-    #[allow(dead_code)]
     pub fn is_done(&self) -> bool {
         self.t() >= 1.0
     }
 
-    #[allow(dead_code)]
     pub fn restart(&mut self) {
         self.elapsed = 0.0;
+    }
+
+    pub fn finish(&mut self) {
+        self.elapsed = self.delay + self.duration;
+    }
+
+    pub fn reverse(&mut self) {
+        self.elapsed = self.delay + (1.0 - self.t()) * self.duration;
     }
 }

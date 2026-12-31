@@ -30,6 +30,13 @@ pub trait App {
 }
 
 impl AppKind {
+    pub fn slot(self) -> usize {
+        match self {
+            AppKind::Ball => 0,
+            AppKind::Clock => 1,
+        }
+    }
+
     pub fn content_size(self) -> (usize, usize) {
         match self {
             AppKind::Ball => (460, 300),

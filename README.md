@@ -45,6 +45,8 @@ latency all become kernel concerns.
   out of existence. Nothing jumps: an arrangement moves every window's real position at once
   and lets a spring carry the visible one after it. The glass they are made of is blurred and
   tinted once for the whole wallpaper at boot, so drawing it is a row copy
+* A genie: a minimised window takes a portrait of itself and pours it into its dock icon row
+  by row, over the dock and behind the icon, and can turn around halfway
 * Damage tracking: a frame repaints only the regions that changed, with a clip rectangle
   carried through the drawing primitives so they narrow their loops to it instead of
   drawing pixels that will be thrown away, and a self-test that catches a region somebody
@@ -227,9 +229,8 @@ the right moment, so the kernel can check its own work: built with `LUMEN_VERIFY
 redraws the whole scene into scratch space every six frames, compares, and reports the first
 disagreeing pixel over the serial port.
 
-Windows minimise, but for now they fade out like a closing window instead of pouring
-into the dock, and window glass reads its frosted backdrop from the wallpaper rather than
-from whatever is actually behind the window, which is invisible until windows overlap.
+Window glass reads its frosted backdrop from the wallpaper rather than from whatever is
+actually behind the window, which is invisible until windows overlap.
 
 ## License
 

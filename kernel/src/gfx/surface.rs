@@ -180,6 +180,43 @@ impl Surface {
     }
 }
 
+impl Surface {
+    pub fn row_mut(&mut self, y: usize) -> &mut [Color] {
+        self.touch(y, 0, self.width);
+        &mut self.pixels[y * self.width..(y + 1) * self.width]
+    }
+
+    pub fn blit_rows<C: Canvas>(&self, dst: &mut C, y0: i32, y1: i32, span: impl Fn(i32) -> (f32, f32, f32)) {
+        let (cx0, cy0, cx1, cy1) = dst.bounds();
+        let mut row = [Color::TRANSPARENT; SCRATCH_ROW];
+        for py in y0.max(cy0)..y1.min(cy1) {
+            let (left, right, v) = span(py);
+            let out_w = right - left;
+            let x0 = (left as i32).max(cx0);
+            let x1 = (right as i32 + 1).min(cx1).min(x0 + SCRATCH_ROW as i32);
+            if out_w < 1.0 || x1 <= x0 {
+                continue;
+            }
+            let sy = ((v * self.height as f32) as usize).min(self.height - 1);
+            let source = &self.pixels[sy * self.width..(sy + 1) * self.width];
+            let step = (self.width as f32 / out_w * 65536.0) as i64;
+            let mut at = ((x0 as f32 + 0.5 - left) * self.width as f32 / out_w * 65536.0) as i64;
+            let n = (x1 - x0) as usize;
+            for slot in row[..n].iter_mut() {
+                *slot = source[((at.max(0) >> 16) as usize).min(self.width - 1)];
+                at += step;
+            }
+            if x0 == left as i32 {
+                row[0] = row[0].fade(((1.0 - (left - x0 as f32)).clamp(0.0, 1.0) * 255.0) as u8);
+            }
+            if x1 == right as i32 + 1 {
+                row[n - 1] = row[n - 1].fade(((right - (x1 - 1) as f32).clamp(0.0, 1.0) * 255.0) as u8);
+            }
+            dst.blend_row(x0 as usize, py as usize, &row[..n], 255);
+        }
+    }
+}
+
 impl Canvas for Surface {
     #[inline(always)]
     fn width(&self) -> usize {

@@ -299,11 +299,13 @@ pub fn shadow_bounds(x: i32, y: i32, w: i32, h: i32) -> Rect {
 const SHADOW_SPREAD: i32 = 24;
 const SHADOW_DROP: i32 = 8;
 
-pub fn drop_shadow<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32, r: i32) {
+#[allow(clippy::too_many_arguments)]
+pub fn drop_shadow<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32, r: i32, strength: u8) {
     const SPREAD: i32 = SHADOW_SPREAD;
     const DROP: i32 = SHADOW_DROP;
     const PEAK: u8 = 62;
-    if w <= 0 || h <= 0 {
+    let peak = color::mul255(PEAK, strength);
+    if w <= 0 || h <= 0 || peak == 0 {
         return;
     }
 
@@ -315,7 +317,7 @@ pub fn drop_shadow<C: Canvas>(fb: &mut C, x: i32, y: i32, w: i32, h: i32, r: i32
     let y1 = (sy + h + SPREAD).min(cy1);
     let shade = |fx: u8, fy: u8| -> Color {
         let weight = color::mul255(fx, fy);
-        Color::rgba(30, 60, 100, color::mul255(color::mul255(weight, weight), PEAK))
+        Color::rgba(30, 60, 100, color::mul255(color::mul255(weight, weight), peak))
     };
 
     for py in y0..y1 {
