@@ -5,10 +5,10 @@ use crate::gfx::color::mul255;
 use crate::gfx::{font_data, icons, shapes, text, Canvas, Color, Damage, Rect};
 use crate::widgets;
 
-pub const SLOTS: usize = 6;
+pub const SLOTS: usize = 7;
 const ICON: f32 = 52.0;
 const PITCH: f32 = 92.0;
-const PANEL_W: i32 = 560;
+const PANEL_W: i32 = PAD * 2 + ICON as i32 + PITCH as i32 * (SLOTS as i32 - 1);
 const PANEL_H: i32 = 84;
 const PANEL_R: i32 = 26;
 const PANEL_BOTTOM_MARGIN: i32 = 22;
@@ -34,6 +34,7 @@ const APPS: [AppKind; SLOTS] = [
     AppKind::Sketch,
     AppKind::Settings,
     AppKind::Weather,
+    AppKind::Tones,
 ];
 
 const LABELS: [&str; SLOTS] = [
@@ -43,6 +44,7 @@ const LABELS: [&str; SLOTS] = [
     "Skizze",
     "Einstellungen",
     "Wetter",
+    "Klang",
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -164,7 +166,7 @@ impl Dock {
         Self {
             panel,
             presence: 0.0,
-            slots: [Slot::new(0), Slot::new(1), Slot::new(2), Slot::new(3), Slot::new(4), Slot::new(5)],
+            slots: core::array::from_fn(Slot::new),
             state: [0; SLOTS],
             hovered: None,
             dwell: 0.0,

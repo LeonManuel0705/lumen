@@ -10,6 +10,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 IMAGE = os.path.join(ROOT, "target", "lumen", "lumen-bios.img")
 FAILURES = ("stale pixel", "PANIC", "FAULT", "DIVIDE ERROR", "INVALID OPCODE")
 MOUSE_REACH = 100
+MEMORY_BYTES = 4 * 1024 * 1024
+GERMAN_KEYS = {"y": "z", "z": "y"}
 
 
 def build(self_test=True):
@@ -20,11 +22,24 @@ def build(self_test=True):
     subprocess.run(["cargo", "run", "--quiet"], cwd=ROOT, env=env, check=True)
 
 
+def memory_disk(path):
+    if not path:
+        return []
+    if not os.path.exists(path):
+        with open(path, "wb") as disk:
+            disk.truncate(MEMORY_BYTES)
+    return [
+        "-drive", f"if=none,id=memory,format=raw,file={path}",
+        "-device", "ide-hd,drive=memory,bus=ide.0,unit=1,serial=LUMEN-MEMORY,werror=report",
+    ]
+
+
 class Lumen:
-    def __init__(self, shots=None, clock="localtime", recording=None):
+    def __init__(self, shots=None, clock="localtime", recording=None, memory=None):
         self.shots = shots
         self.recording = recording
         self.cursor = None
+        self.german = False
         self.trail = []
         self.room = tempfile.mkdtemp(prefix="lumen-", dir="/tmp")
         self.log_path = os.path.join(self.room, "serial.log")
@@ -43,6 +58,7 @@ class Lumen:
                 "-audiodev", f"wav,id=speaker,path={recording}" if recording else "none,id=speaker",
                 "-device", "AC97,audiodev=speaker",
                 "-monitor", f"unix:{monitor},server,nowait",
+                *memory_disk(memory),
             ],
             stdin=subprocess.DEVNULL,
             stdout=self.log,
@@ -100,12 +116,15 @@ class Lumen:
 
     def boot(self):
         self._wait(lambda: "[shell] awake" in self.serial(), 60)
+        self.german = "keyboard layout de" in self.serial()
         time.sleep(0.8)
 
     def unlock(self):
         self.key("spc", rest=1.6)
 
     def key(self, name, rest=0.0):
+        if self.german:
+            name = "-".join(GERMAN_KEYS.get(part, part) for part in name.split("-"))
         self.command(f"sendkey {name} 30")
         time.sleep(rest)
 

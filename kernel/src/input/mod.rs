@@ -34,6 +34,10 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn is_hands_off(&self) -> bool {
+        self.wheel == 0 && self.buttons | self.buttons_just_pressed == 0 && self.keys.iter().next().is_none()
+    }
+
     pub fn is_idle(&self) -> bool {
         self.mouse_dx == 0 && self.mouse_dy == 0 && self.wheel == 0 && self.buttons == 0 && self.keys.iter().next().is_none()
     }

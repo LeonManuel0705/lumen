@@ -14,7 +14,9 @@ mod display;
 mod dock;
 mod gfx;
 mod input;
+mod keepsake;
 mod mem;
+mod pack;
 mod pager;
 mod rng;
 mod scene;
@@ -33,6 +35,8 @@ use x86_64::instructions::interrupts;
 
 use crate::arch::idt::TICKS;
 use crate::input::Snapshot;
+use crate::keepsake::Keepsake;
+use crate::pack::{Packer, Unpacker};
 use crate::scene::Scene;
 
 static BOOT_CONFIG: BootloaderConfig = {
@@ -94,9 +98,15 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     );
 
     let (width, height) = display::dimensions().unwrap_or((1280, 720));
-    let first_sky = sky::Sky::at_hour(day_base / 3600);
+    let mut keepsake = Keepsake::open();
+    let desktop = keepsake.recall().and_then(|memory| {
+        let mut memory = Unpacker::new(&memory);
+        theme::unpack(&mut Unpacker::new(memory.parcel()?))?;
+        memory.parcel().map(<[u8]>::to_vec)
+    });
+    let first_sky = theme::chosen_sky().unwrap_or(sky::Sky::at_hour(day_base / 3600));
     sound::init(width);
-    let mut scene = Scene::new(width, height, first_sky);
+    let mut scene = Scene::new(width, height, first_sky, desktop);
     scene.set_clock(day_base);
     scene.set_date(&date_buf[..date_len]);
     scene.repaint_everything();
@@ -173,10 +183,19 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         let mut applied = false;
         while steps > 0 {
             let snap = if !applied { applied = true; &real_input } else { &carry };
-            scene.update(dt, snap);
             steps -= 1;
+            sound::set_backlog(steps);
+            scene.update(dt, snap);
         }
         last_seen = now;
+        keepsake.tend(!real_input.is_hands_off(), scene.is_locked(), || {
+            let desktop = scene.pack_desktop()?;
+            let (mut settings, mut memory) = (Packer::default(), Packer::default());
+            theme::pack(&mut settings);
+            memory.parcel(&settings.finish());
+            memory.parcel(&desktop);
+            Some(memory.finish())
+        });
 
         let damage = scene.finish_frame();
         let mut repaint = damage;

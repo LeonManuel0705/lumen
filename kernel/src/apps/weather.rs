@@ -6,6 +6,7 @@ use crate::controls;
 use crate::gfx::stroke::{self, Dab};
 use crate::gfx::{shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
+use crate::pack::{Packer, Unpacker};
 use crate::sky::Sky;
 use crate::sound::{self, Bed};
 use crate::{rng, theme};
@@ -569,6 +570,15 @@ impl WeatherApp {
 }
 
 impl App for WeatherApp {
+    fn pack(&self, into: &mut Packer) {
+        into.byte(self.kind as u8);
+    }
+
+    fn unpack(&mut self, from: &mut Unpacker) -> Option<()> {
+        self.choose((from.byte()? as usize).min(KINDS.len() - 1));
+        Some(())
+    }
+
     fn title(&self) -> &'static str {
         "Wetter"
     }

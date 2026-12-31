@@ -16,16 +16,46 @@ const LOWEST: f32 = 146.83;
 const SCALE: [f32; 5] = [1.0, 1.122_46, 1.259_92, 1.498_31, 1.681_79];
 const GLASS: f32 = 2.76;
 const WOOD: f32 = 3.93;
+const MIDDLE_DEGREE: i32 = 7;
 const LISTENING_SECONDS: f32 = 25.0;
 const FADING_SECONDS: f32 = 5.0;
+const LEAD_SCALE: i64 = 256;
+const LEAD_EASE: i64 = 24;
+const LEAD_JUMP: i64 = 2_400;
 
 struct Player {
     card: Ac97,
     synth: Synth,
+    head: Head,
+}
+
+struct Head {
+    rendered: i64,
+    lead: Option<i64>,
+}
+
+impl Head {
+    fn expected() -> i64 {
+        (TICKS.load(Relaxed) * synth::RATE as u64 / TICK_HZ as u64) as i64
+    }
+
+    fn settle(&mut self) {
+        let lead = (self.rendered - Self::expected()) * LEAD_SCALE;
+        self.lead = Some(match self.lead {
+            Some(steady) if (lead - steady).abs() < LEAD_JUMP * LEAD_SCALE => steady + (lead - steady) / LEAD_EASE,
+            _ => lead,
+        });
+    }
+
+    fn correction(&self) -> f32 {
+        let late = self.lead.map_or(0, |steady| steady / LEAD_SCALE - (self.rendered - Self::expected()));
+        late as f32 / synth::RATE as f32
+    }
 }
 
 static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
 static STIRRED: AtomicU64 = AtomicU64::new(0);
+static BACKLOG: AtomicU64 = AtomicU64::new(0);
 static LAST_CLOSE: AtomicU64 = AtomicU64::new(0);
 static SCREEN_WIDTH: AtomicU32 = AtomicU32::new(1);
 static STAGE_X: AtomicU32 = AtomicU32::new(0);
@@ -52,7 +82,7 @@ pub fn init(screen_width: usize) {
             crate::serial_println!("[sound] ac97 plays at {} Hz", synth::RATE);
             let mut synth = Synth::new();
             synth.set_volume(crate::theme::volume());
-            without_interrupts(|| *PLAYER.lock() = Some(Player { card, synth }));
+            without_interrupts(|| *PLAYER.lock() = Some(Player { card, synth, head: Head { rendered: 0, lead: None } }));
         }
         None => crate::serial_println!("[sound] no sound card, staying quiet"),
     }
@@ -61,21 +91,35 @@ pub fn init(screen_width: usize) {
 pub fn tick() {
     let Some(mut guard) = PLAYER.try_lock() else { return };
     let Some(player) = guard.as_mut() else { return };
-    let Player { card, synth } = player;
-    match (card.is_running(), synth.is_silent()) {
+    let Player { card, synth, head } = player;
+    let (running, silent) = (card.is_running(), synth.is_silent());
+    let render = |buffer: &mut [i16]| {
+        synth.render(buffer);
+        head.rendered += (buffer.len() / synth::CHANNELS) as i64;
+    };
+    match (running, silent) {
         (true, true) => card.stop(),
-        (true, false) => card.top_up(|buffer| synth.render(buffer)),
-        (false, false) => card.start(|buffer| synth.render(buffer)),
+        (true, false) => card.top_up(render),
+        (false, false) => card.start(render),
         (false, true) => {}
+    }
+    if silent {
+        head.lead = None;
+    } else {
+        head.settle();
     }
 }
 
-fn with_synth(act: impl FnOnce(&mut Synth)) {
+fn with_player(act: impl FnOnce(&mut Player)) {
     without_interrupts(|| {
         if let Some(player) = PLAYER.lock().as_mut() {
-            act(&mut player.synth);
+            act(player);
         }
     });
+}
+
+fn with_synth(act: impl FnOnce(&mut Synth)) {
+    with_player(|player| act(&mut player.synth));
 }
 
 fn note(degree: i32) -> f32 {
@@ -116,6 +160,19 @@ pub fn set_stage(x: f32, level: f32) {
 fn stage() -> (f32, f32) {
     let (x, level) = (f32::from_bits(STAGE_X.load(Relaxed)), f32::from_bits(STAGE_LEVEL.load(Relaxed)));
     (pan_at(x), level * attention())
+}
+
+pub fn set_backlog(ticks: u64) {
+    BACKLOG.store(ticks, Relaxed);
+}
+
+pub fn music(degree: i32, level: f32, delay: f32) {
+    let behind = BACKLOG.load(Relaxed) as f32 / TICK_HZ as f32;
+    with_player(|player| {
+        let delay = delay - behind + player.head.correction();
+        let pan = 0.5 + 0.04 * (degree - MIDDLE_DEGREE) as f32;
+        player.synth.play(&Tone { decay: 0.4, partial_level: 0.28, pan, ..pluck(degree, level, delay) });
+    });
 }
 
 fn play_on_stage(tone: Tone) {

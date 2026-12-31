@@ -1,6 +1,7 @@
 use crate::anim::Spring;
 use crate::gfx::{font_data, text, Canvas, Color, Rect, Surface};
 use crate::input::Key;
+use crate::pack::{Packer, Unpacker};
 use crate::sound;
 use crate::widgets::{self, RollingClock};
 
@@ -61,6 +62,26 @@ impl ClockApp {
 }
 
 impl App for ClockApp {
+    fn pack(&self, into: &mut Packer) {
+        for flag in [self.clock.shows_seconds(), self.clock.is_twelve_hour(), self.dimmed, self.caption_hidden, self.beating, self.ticking] {
+            into.flag(flag);
+        }
+    }
+
+    fn unpack(&mut self, from: &mut Unpacker) -> Option<()> {
+        if from.flag()? != self.clock.shows_seconds() {
+            self.clock.toggle_seconds();
+        }
+        if from.flag()? != self.clock.is_twelve_hour() {
+            self.clock.toggle_twelve_hour();
+        }
+        self.dimmed = from.flag()?;
+        self.caption_hidden = from.flag()?;
+        self.beating = from.flag()?;
+        self.ticking = from.flag()?;
+        Some(())
+    }
+
     fn title(&self) -> &'static str {
         "Uhr"
     }

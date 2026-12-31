@@ -6,7 +6,7 @@ the whole compositor runs on bare metal with no standard library underneath it.
 
 Lumen boots on `x86_64`, talks directly to the hardware, and draws its own interface into
 a linear framebuffer. There is no libc, no allocator from a crate registry doing the heavy
-lifting, and no graphics stack. Roughly 12,000 lines of `no_std` Rust sit between the
+lifting, and no graphics stack. Roughly 13,000 lines of `no_std` Rust sit between the
 bootloader handoff and the pixels.
 
 ## Why build this
@@ -55,7 +55,7 @@ latency all become kernel concerns.
   carried through the drawing primitives so they narrow their loops to it instead of
   drawing pixels that will be thrown away, and a self-test that catches a region somebody
   forgot to claim
-* A dock with six icons drawn from the same primitives, each authored in a fixed design
+* A dock with seven icons drawn from the same primitives, each authored in a fixed design
   cell so a tile can be 52 or 80 pixels without redrawing the artwork. The row swells
   under the cursor, a launch throws the icon into a ballistic bounce whose landing drives
   the squash, and a pill under an icon exists only while its window does
@@ -78,7 +78,7 @@ latency all become kernel concerns.
 **Input**
 
 * PS/2 controller driver
-* Keyboard decoding through scancode set translation
+* Keyboard decoding through scancode set translation, in the American or the German layout
 * Mouse packet decoding with button state, relative movement and the scroll wheel, which the
   mouse only admits to after the right knock of sample rates
 
@@ -93,6 +93,16 @@ latency all become kernel concerns.
   together. The floor under the ball is a xylophone: where it lands decides the note, how hard
   it lands decides how loud. Only the focused window makes a sound, and it falls silent when
   nobody has touched anything for half a minute
+
+**Memory**
+
+* A second small disk, driven over ATA without interrupts, keeps the settings, the windows with
+  their places and spaces, the drawing, the melody and the weather. A moment after the last input
+  the state is written in slices between frames, and the first unlock after a restart brings it
+  back: the windows arrive where they were, and the drawing draws itself again
+* Two places take turns, each with a checksum, and the header goes last. Pulling the plug in the
+  middle of a write costs at most the newest change, never the memory before it
+* The kernel only ever writes to a disk that introduces itself as `LUMEN-MEMORY`
 
 **Apps**
 
@@ -110,6 +120,9 @@ latency all become kernel concerns.
 * Wetter, a toy sky rather than a forecast, since there is no network to ask. Sun, rain, snow
   and storm melt into each other, snow piles up along the hill until the rain or the sun takes
   it away again, and in a storm the lightning strikes where you click
+* Klang, a grid of tiles that plays itself from left to right. Every row is a note of the scale,
+  so anything you tap sounds right. A tile flares up in the moment its note is heard, and the
+  melody goes on while the window is tucked away, and waits while the screen is locked
 
 ## Run it
 
@@ -130,8 +143,11 @@ stop. Drag one against the left or right edge to fill that half of the screen, o
 top edge to fill all of it; a pale pane shows where it will land, and dragging it away again
 gives it its old size back. Pull the dotted grip in the bottom right corner to resize a window,
 click one to bring it to the front, close one with the red dot or tuck it away with the amber
-one, and launch apps from the dock by clicking or with the number keys 1 to 6. A tucked away
+one, and launch apps from the dock by clicking or with the number keys 1 to 7. A tucked away
 window comes back from its dock icon.
+
+Close Lumen whenever you like, it comes back the way you left it. Its memory is the file
+`memory.img` next to this README; delete it and everything starts fresh.
 
 Whatever speaks of every window means those of the space you are in; only the overview looks into
 all three.
@@ -172,7 +188,7 @@ all three.
 | Alt-H | Send the focused window back to where it opened |
 | Alt-Shift-H | Send every window back to where it opened |
 | Tab, Shift-Tab | Walk the window stack forwards or backwards |
-| 1 to 6 | Launch, raise or bring back a dock app |
+| 1 to 7 | Launch, raise or bring back a dock app |
 | Click or Space in Uhr | Make the digits hop and spring back, also when a new minute starts |
 | S in Uhr | Hide or show the seconds |
 | C in Uhr | Hide or show the caption under the clock |
@@ -203,6 +219,10 @@ all three.
 | Space in Wetter | Bring the next weather |
 | Wheel, Left, Right in Wetter | Turn the wind |
 | Click in Wetter | Send a gust, and in a storm a bolt of lightning |
+| Click, drag in Klang | Switch tiles on or off |
+| Space in Klang | Pause the melody and let it go on |
+| R, C in Klang | Roll a new melody, or clear the grid |
+| Wheel, Left, Right in Klang | Change how fast it plays |
 | Click in Ball | Throw the ball away from the cursor |
 | Wheel in Ball | Juggle the ball up and down |
 | Space, Up | Make the ball jump |
@@ -239,6 +259,8 @@ all three.
 |:---|:---|
 | `LUMEN_DISPLAY` | QEMU display backend. Defaults to `default,show-cursor=on`. Set to `none` for headless runs. |
 | `LUMEN_AUDIO` | QEMU audio backend. Defaults to `coreaudio` on macOS and to `none` elsewhere. |
+| `LUMEN_KEYBOARD` | Set at build time, `de` or `us`. Defaults to the layout macOS is using, and to `us` elsewhere. |
+| `LUMEN_MEMORY` | The file Lumen remembers in. Defaults to `memory.img`. Set to `none` to start fresh every time. |
 | `LUMEN_QEMU_ARGS` | Extra QEMU arguments appended after the defaults, split on whitespace. |
 | `LUMEN_VERIFY` | Set at build time to switch on the compositor self-test. |
 | `LUMEN_BUILD_ONLY` | Build the kernel and the disk image, then stop before QEMU. |
@@ -249,9 +271,10 @@ all three.
 python3 tools/drive/check.py
 ```
 
-That builds Lumen with the compositor self-test, boots it twice without a display, and walks
+That builds Lumen with the compositor self-test, boots it without a display, and walks
 through every app, the window arrangements, the spaces, the overview, the skies, the sound and
-the lock screen. Then it hammers random keys, clicks and throws at another boot. It fails on a
+the lock screen. It leaves a desktop behind, restarts, and compares the two pictures. Then it
+hammers random keys, clicks and throws at another boot, and restarts that one too. It fails on a
 panic, a stale pixel or a picture that stands still, and prints the seed and the last actions so
 `--seed` can play the same input again. `--shots <folder>` keeps screenshots of the tour.
 
@@ -260,7 +283,7 @@ panic, a stale pixel or a picture that stands still, and prints the seed and the
 | Path | Contents |
 |:---|:---|
 | `kernel/` | The kernel itself. `no_std`, target `x86_64-unknown-none`. |
-| `kernel/src/arch/` | GDT, IDT, PIC, PIT, RTC, PCI, AC97 |
+| `kernel/src/arch/` | GDT, IDT, PIC, PIT, RTC, PCI, AC97, ATA |
 | `kernel/src/gfx/` | Framebuffer, surfaces, damage tracking, blur, shapes, dock icons, colour, text, font data |
 | `kernel/src/anim/` | Spring integrator, tween engine, easing curves |
 | `kernel/src/input/` | PS/2, keyboard, mouse |
@@ -268,6 +291,8 @@ panic, a stale pixel or a picture that stands still, and prints the seed and the
 | `kernel/src/mem/` | Frame allocator, page mapping, heap allocator |
 | `kernel/src/display.rs` | Frame composition, the glass planes and the compositor self-test |
 | `kernel/src/scene.rs` | The shell: lock screen, unlock, cursor, ripples and keyboard shortcuts |
+| `kernel/src/keepsake.rs` | The memory: when to save, the two places, the checksums |
+| `kernel/src/pack.rs` | Turning state into bytes and back without trusting them |
 | `kernel/src/dawn.rs` | The ember and the iris it opens at boot |
 | `kernel/src/pager.rs` | The dots in the top bar that show the spaces |
 | `kernel/src/sky.rs` | The four skies and which hour gets which |

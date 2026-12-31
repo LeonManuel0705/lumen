@@ -8,13 +8,14 @@ pub struct Plate {
     pub indicator: Color,
 }
 
-pub const PLATES: [Plate; 6] = [
+pub const PLATES: [Plate; 7] = [
     Plate { top: Color::rgb(255, 209, 116), bottom: Color::rgb(243, 152, 52), rim: Color::rgba(168, 96, 24, 165), indicator: Color::rgb(255, 186, 92) },
     Plate { top: Color::rgb(104, 158, 240), bottom: Color::rgb(48, 88, 188), rim: Color::rgba(28, 52, 124, 165), indicator: Color::rgb(96, 158, 236) },
     Plate { top: Color::rgb(250, 244, 232), bottom: Color::rgb(226, 214, 194), rim: Color::rgba(156, 142, 120, 165), indicator: Color::rgb(214, 196, 166) },
     Plate { top: Color::rgb(52, 86, 140), bottom: Color::rgb(24, 50, 92), rim: Color::rgba(12, 30, 60, 165), indicator: Color::rgb(92, 132, 194) },
     Plate { top: Color::rgb(214, 224, 238), bottom: Color::rgb(168, 186, 210), rim: Color::rgba(116, 134, 162, 165), indicator: Color::rgb(176, 196, 224) },
     Plate { top: Color::rgb(150, 212, 248), bottom: Color::rgb(74, 158, 226), rim: Color::rgba(36, 104, 168, 165), indicator: Color::rgb(96, 180, 240) },
+    Plate { top: Color::rgb(168, 134, 240), bottom: Color::rgb(104, 72, 196), rim: Color::rgba(66, 40, 138, 165), indicator: Color::rgb(160, 130, 238) },
 ];
 
 struct Cell {
@@ -84,7 +85,8 @@ pub fn draw_slot<C: Canvas>(fb: &mut C, slot: usize, x: i32, y: i32, w: i32, h: 
         2 => colours(fb, &cell, e),
         3 => sketch(fb, &cell, e),
         4 => settings(fb, &cell, e),
-        _ => weather(fb, &cell, e),
+        5 => weather(fb, &cell, e),
+        _ => tones(fb, &cell, e),
     }
 }
 
@@ -162,6 +164,21 @@ fn settings<C: Canvas>(fb: &mut C, c: &Cell, e: f32) {
     c.oval(fb, kb, 38.9, 5.4, 1.6, INK.with_alpha(50));
     c.disc(fb, kb, 32.5, 6.2, AMBER);
     c.ring(fb, kb, 32.5, 6.2, 1.0, Color::rgba(140, 86, 10, 90));
+}
+
+fn tones<C: Canvas>(fb: &mut C, c: &Cell, e: f32) {
+    const NOTES: [(usize, usize); 4] = [(0, 0), (1, 2), (2, 1), (3, 3)];
+    for column in 0..4 {
+        for row in 0..4 {
+            let lit = NOTES.contains(&(column, row));
+            let hop = if lit { e * 1.2 } else { 0.0 };
+            let side = 7.0 + hop * 2.0;
+            let x = 12.5 + column as f32 * 9.0 - side * 0.5;
+            let y = 39.5 - row as f32 * 9.0 - side * 0.5;
+            let color = if lit { Color::lerp(AMBER, WHITE, 60 + (e * 120.0) as u8) } else { WHITE.with_alpha(74) };
+            c.bar(fb, x, y, side, side, 2.0, color);
+        }
+    }
 }
 
 fn weather<C: Canvas>(fb: &mut C, c: &Cell, e: f32) {

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const MEMORY_BYTES: u64 = 4 * 1024 * 1024;
+
 fn main() {
     let workspace_root = workspace_root();
 
@@ -10,6 +12,7 @@ fn main() {
     let status = Command::new("cargo")
         .current_dir(&workspace_root)
         .env("CARGO_TARGET_DIR", &kernel_target_dir)
+        .env("LUMEN_KEYBOARD", keyboard_layout())
         .args([
             "build",
             "-p",
@@ -70,6 +73,10 @@ fn main() {
         "none",
     ]);
     let audio = std::env::var("LUMEN_AUDIO").unwrap_or_else(|_| default_audio().into());
+    if let Some(memory) = memory_disk(&workspace_root) {
+        qemu.args(["-drive", &format!("if=none,id=memory,format=raw,file={}", memory.display())]);
+        qemu.args(["-device", "ide-hd,drive=memory,bus=ide.0,unit=1,serial=LUMEN-MEMORY,werror=report"]);
+    }
     qemu.args(["-audiodev", &format!("{audio},id=speaker"), "-device", "AC97,audiodev=speaker"]);
     qemu.args(extra.split_whitespace());
     let status = qemu
@@ -80,6 +87,32 @@ fn main() {
         eprintln!("qemu exited with status: {status}");
         std::process::exit(status.code().unwrap_or(1));
     }
+}
+
+fn memory_disk(workspace_root: &Path) -> Option<PathBuf> {
+    let path = match std::env::var("LUMEN_MEMORY") {
+        Ok(chosen) if chosen == "none" => return None,
+        Ok(chosen) => PathBuf::from(chosen),
+        Err(_) => workspace_root.join("memory.img"),
+    };
+    if !path.exists() {
+        let blank = std::fs::File::create(&path).and_then(|file| file.set_len(MEMORY_BYTES));
+        blank.expect("failed to create the memory disk");
+    }
+    Some(path)
+}
+
+fn keyboard_layout() -> String {
+    if let Ok(chosen) = std::env::var("LUMEN_KEYBOARD") {
+        return chosen;
+    }
+    let source = Command::new("defaults")
+        .args(["read", "com.apple.HIToolbox", "AppleCurrentKeyboardLayoutInputSourceID"])
+        .output()
+        .map(|found| String::from_utf8_lossy(&found.stdout).into_owned())
+        .unwrap_or_default();
+    let is_german = ["German", "Austrian", "QWERTZ"].iter().any(|name| source.contains(name));
+    if is_german { "de" } else { "us" }.into()
 }
 
 fn default_audio() -> &'static str {

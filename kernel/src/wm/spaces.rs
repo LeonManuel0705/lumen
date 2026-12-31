@@ -30,6 +30,12 @@ impl Spaces {
         self.view.set_target(space as f32 * self.span);
     }
 
+    pub fn appear_at(&mut self, space: usize) {
+        self.go_to(space);
+        self.view.current = self.view.target;
+        self.view.rest();
+    }
+
     pub fn step(&mut self, dt: f32) {
         if self.is_resting() {
             return;

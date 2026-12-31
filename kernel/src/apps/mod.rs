@@ -3,12 +3,14 @@ pub mod clock;
 pub mod colours;
 pub mod settings;
 pub mod sketch;
+pub mod tones;
 pub mod weather;
 
 use alloc::boxed::Box;
 
 use crate::gfx::{Rect, Surface};
 use crate::input::KeyBatch;
+use crate::pack::{Packer, Unpacker};
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum AppKind {
@@ -18,6 +20,7 @@ pub enum AppKind {
     Sketch,
     Settings,
     Weather,
+    Tones,
 }
 
 pub struct AppInput<'a> {
@@ -49,6 +52,12 @@ pub trait App {
     fn set_clock(&mut self, _day_seconds: u32) {}
     fn resize(&mut self, _width: usize, _height: usize) {}
     fn draw(&self, surface: &mut Surface);
+
+    fn pack(&self, _into: &mut Packer) {}
+
+    fn unpack(&mut self, _from: &mut Unpacker) -> Option<()> {
+        Some(())
+    }
 }
 
 impl AppKind {
@@ -60,6 +69,7 @@ impl AppKind {
             AppKind::Sketch => 3,
             AppKind::Settings => 4,
             AppKind::Weather => 5,
+            AppKind::Tones => 6,
         }
     }
 
@@ -71,6 +81,7 @@ impl AppKind {
             AppKind::Sketch => (540, 330),
             AppKind::Settings => (420, 312),
             AppKind::Weather => (430, 280),
+            AppKind::Tones => (440, 284),
         }
     }
 
@@ -82,6 +93,7 @@ impl AppKind {
             AppKind::Sketch => (310, 200),
             AppKind::Settings => (370, 262),
             AppKind::Weather => (300, 200),
+            AppKind::Tones => (300, 210),
         }
     }
 
@@ -93,6 +105,7 @@ impl AppKind {
             AppKind::Sketch => Box::new(sketch::SketchApp::new(width, height)),
             AppKind::Settings => Box::new(settings::SettingsApp::new(width, height)),
             AppKind::Weather => Box::new(weather::WeatherApp::new(width, height)),
+            AppKind::Tones => Box::new(tones::TonesApp::new(width, height)),
         }
     }
 }

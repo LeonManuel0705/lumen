@@ -1,3 +1,4 @@
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 use crate::anim::{easing, Spring, Tween};
@@ -8,6 +9,7 @@ use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
 use crate::input::{Key, KeyBatch, KeyEvent, Mods, Snapshot};
+use crate::pack::{Packer, Unpacker};
 use crate::pager::Pager;
 use crate::sky::Sky;
 use crate::sound;
@@ -47,6 +49,10 @@ impl Ripple {
     const NONE: Ripple = Ripple { x: 0.0, y: 0.0, age: 0.0, alive: false, start_r: 0.0, grow: 0.0, life: 1.0 };
 }
 
+fn dock_key(c: char) -> Option<usize> {
+    (c as usize).checked_sub('1' as usize).filter(|slot| *slot < DOCK_SLOTS)
+}
+
 fn space_key(c: char) -> Option<usize> {
     (c as usize).checked_sub('1' as usize).filter(|space| *space < SPACES)
 }
@@ -78,6 +84,7 @@ pub struct Scene {
     dock: Dock,
     pager: Pager,
     greeted: bool,
+    remembered: Option<Vec<u8>>,
     lock_key_down: bool,
     damage: Damage,
     last_cursor: (i32, i32),
@@ -86,7 +93,7 @@ pub struct Scene {
 }
 
 impl Scene {
-    pub fn new(width: usize, height: usize, sky: Sky) -> Self {
+    pub fn new(width: usize, height: usize, sky: Sky, remembered: Option<Vec<u8>>) -> Self {
         let w = width as f32;
         let h = height as f32;
         let mid_x = w * 0.5;
@@ -122,6 +129,7 @@ impl Scene {
             dock,
             pager: Pager::new(),
             greeted: false,
+            remembered,
             lock_key_down: false,
             damage: Damage::new(width as i32, height as i32),
             last_cursor: (mid_x as i32, mid_y as i32),
@@ -188,6 +196,18 @@ impl Scene {
     fn repaint_top_bar(&mut self) {
         let (x, y, w, h) = self.top_bar_rect();
         self.damage.add(Rect::from_size(x, y, w, h));
+    }
+
+    pub fn pack_desktop(&self) -> Option<Vec<u8>> {
+        self.greeted.then(|| {
+            let mut desktop = Packer::default();
+            self.windows.pack(&mut desktop);
+            desktop.finish()
+        })
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.mode == ShellMode::Locked
     }
 
     pub fn repaint_everything(&mut self) {
@@ -309,6 +329,12 @@ impl Scene {
             return;
         }
         self.greeted = true;
+        if let Some(desktop) = self.remembered.take() {
+            if self.windows.unpack(&mut Unpacker::new(&desktop), 0.24, 0.12).is_none() {
+                crate::serial_println!("[shell] the remembered desktop broke off");
+            }
+            return;
+        }
         self.windows.open(AppKind::Ball, self.width * 0.19, self.height * 0.28, 0.24);
         self.windows.open(AppKind::Clock, self.width * 0.63, self.height * 0.34, 0.44);
     }
@@ -365,7 +391,7 @@ impl Scene {
         match event.key {
             LOCK_KEY => ctrl,
             MUTE_KEY => alt,
-            Key::Char(c) if ('1'..='6').contains(&c) => !shift && !ctrl && (!alt || space_key(c).is_some()),
+            Key::Char(c) if dock_key(c).is_some() => !shift && !ctrl && (!alt || space_key(c).is_some()),
             Key::Left | Key::Right => ctrl && !alt && !shift,
             _ => false,
         }
@@ -440,9 +466,8 @@ impl Scene {
                         self.windows.go_to_space(space);
                     }
                 }
-                Key::Char(c) if ('1'..='6').contains(&c) => {
-                    let slot = c as usize - '1' as usize;
-                    let action = self.dock.activate_from_keyboard(slot);
+                Key::Char(c) if dock_key(c).is_some() => {
+                    let action = self.dock.activate_from_keyboard(dock_key(c).unwrap_or_default());
                     self.apply_dock(action);
                 }
                 _ => rest.push(*event),

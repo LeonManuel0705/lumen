@@ -15,6 +15,14 @@ impl Dab {
         Self { x: fixed(x), y: fixed(y), r: fixed(r).max(UNIT as i16 / 2) }
     }
 
+    pub fn parts(&self) -> [i16; 3] {
+        [self.x, self.y, self.r]
+    }
+
+    pub fn from_parts([x, y, r]: [i16; 3], thickest: f32) -> Self {
+        Self { x, y, r: r.clamp(UNIT as i16 / 2, (thickest * UNIT as f32) as i16) }
+    }
+
     pub fn bounds(&self) -> Rect {
         let reach = self.r as i32 / UNIT as i32 + 2;
         let (x, y) = (self.x as i32 / UNIT as i32, self.y as i32 / UNIT as i32);

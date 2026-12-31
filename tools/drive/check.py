@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from lumen import Lumen, build
 
-APPS = ["1", "2", "3", "4", "5", "6"]
+APPS = ["1", "2", "3", "4", "5", "6", "7"]
 ARROWS = ["left", "right", "up", "down"]
 CHORDS = (
     [f"{mods}-{arrow}" for mods in ("alt", "alt-shift", "ctrl-alt", "ctrl-shift") for arrow in ARROWS]
@@ -196,7 +196,7 @@ def weather(vm):
 
 def crowd(vm):
     vm.move(640, 40)
-    for app in ("1", "2", "3", "4", "6", "5"):
+    for app in ("1", "2", "3", "4", "6", "7", "5"):
         vm.key(app, rest=0.5)
         vm.key("alt-ret", rest=0.4)
         for _ in range(3):
@@ -226,6 +226,34 @@ def sound(vm):
     vm.key("ctrl-w", rest=0.6)
 
 
+def tones(vm):
+    vm.key("ctrl-shift-w", rest=0.8)
+    start = vm.recorded()
+    vm.key("7", rest=2.5)
+    vm.shot("tones")
+    if vm.loudest_since(start) < AUDIBLE:
+        return "the melody made no sound"
+    vm.key("spc", rest=3.0)
+    start = vm.recorded()
+    vm.key("c", rest=1.0)
+    if vm.loudest_since(start) >= AUDIBLE:
+        return "the melody went on although it was paused"
+    vm.key("alt-c", rest=0.6)
+    vm.move(470, 280)
+    vm.press()
+    vm.move(800, 400, steps=12)
+    vm.release()
+    vm.key("spc")
+    for _ in range(9):
+        vm.wheel(1, rest=0.1)
+    vm.key("ctrl-shift-right", rest=0.2)
+    vm.key("r", rest=0.8)
+    vm.shot("tones-fast")
+    vm.key("ctrl-m", rest=1.0)
+    vm.key("7", rest=0.8)
+    vm.key("ctrl-w", rest=0.6)
+
+
 def lock(vm):
     vm.key("1", rest=0.8)
     vm.move(640, 235)
@@ -242,7 +270,7 @@ def lock(vm):
 
 TOURS = {
     "windows": [windows, throws, spaces, overview, genie, lock],
-    "apps": [clock, ball, sound, colours, sketch, skies, weather, crowd],
+    "apps": [clock, ball, sound, tones, colours, sketch, skies, weather, crowd],
 }
 
 
@@ -250,6 +278,7 @@ EVIDENCE = {
     overview: ("overview of 4 windows", "[shell] locking"),
     throws: ("snapped",),
     genie: ("minimized", "restored", "closing"),
+    tones: ("opened", "minimized", "restored", "closing"),
     colours: ("opened",),
     sketch: ("opened",),
     skies: ("opened",),
@@ -310,13 +339,58 @@ def monkey(vm, seed, seconds):
         time.sleep(dice.choice([0.0, 0.02, 0.08, 0.3]))
 
 
+def below_the_clock(picture):
+    return picture[-(720 - 90) * 1280 * 3 :]
+
+
+def leave_things(vm, left):
+    vm.unlock()
+    vm.key("ctrl-shift-w", rest=0.8)
+    vm.key("5", rest=0.8)
+    for key in ("right", "right", "right", "down", "left", "down", "right"):
+        vm.key(key, rest=0.1)
+    vm.key("ctrl-w", rest=0.6)
+    vm.key("alt-2", rest=0.8)
+    vm.key("4", rest=0.8)
+    vm.key("alt-ret", rest=0.8)
+    vm.move(300, 300)
+    vm.press()
+    vm.move(800, 420, steps=20)
+    vm.release()
+    vm.key("right", rest=0.2)
+    vm.move(1200, 40, rest=3.0)
+    left.append(below_the_clock(vm.shot("remembered")))
+    if "[keepsake] saved" not in vm.serial():
+        return "nothing was saved"
+
+
+def find_things(vm, left):
+    vm.unlock()
+    vm.move(1200, 40, rest=2.0)
+    if below_the_clock(vm.shot("recalled")) not in left:
+        return "the desktop came back different"
+
+
+def remembers(shots):
+    with tempfile.TemporaryDirectory(prefix="lumen-", dir="/tmp") as room:
+        memory = os.path.join(room, "memory.img")
+        left = []
+        return all(
+            drive(name, lambda vm: stage(vm, left), shots, memory=memory)
+            for name, stage in (("leaving the desktop", leave_things), ("finding it again", find_things))
+        )
+
+
 def run(name, play, shots):
     with tempfile.TemporaryDirectory(prefix="lumen-", dir="/tmp") as room:
-        return drive(name, play, shots, os.path.join(room, "sound.wav"))
+        memory = os.path.join(room, "memory.img")
+        return drive(name, play, shots, os.path.join(room, "sound.wav"), memory) and drive(
+            f"{name}, after a restart", Lumen.unlock, shots, memory=memory
+        )
 
 
-def drive(name, play, shots, recording):
-    with Lumen(shots, recording=recording) as vm:
+def drive(name, play, shots, recording=None, memory=None):
+    with Lumen(shots, recording=recording, memory=memory) as vm:
         vm.boot()
         if "self-test runs" not in vm.serial():
             print("note: this image was built without the compositor self-test")
@@ -342,6 +416,7 @@ def guided(shots):
             pool.submit(run, f"tour of the {name}", lambda vm, stages=stages: tour(vm, stages), shots)
             for name, stages in TOURS.items()
         ]
+        walks.append(pool.submit(remembers, shots))
         return all([walk.result() for walk in walks])
 
 

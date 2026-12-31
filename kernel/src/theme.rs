@@ -1,10 +1,13 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 
 use crate::gfx::Color;
+use crate::pack::{Packer, Unpacker};
 use crate::sky::Sky;
 
 pub const AMBER: Color = Color::LUMEN_ACCENT;
 pub const NORMAL_TEMPO: f32 = 1.0;
+pub const SLOWEST_TEMPO: f32 = 0.1;
+pub const FASTEST_TEMPO: f32 = 2.0;
 pub const NORMAL_BOUNCE: f32 = 0.34;
 pub const NORMAL_VOLUME: f32 = 0.6;
 
@@ -19,11 +22,11 @@ struct EasedColor {
 
 impl EasedColor {
     const fn new(c: Color) -> Self {
-        Self { now: AtomicU32::new(pack(c)), goal: AtomicU32::new(pack(c)) }
+        Self { now: AtomicU32::new(pack_color(c)), goal: AtomicU32::new(pack_color(c)) }
     }
 
     fn step(&self) {
-        let (now, goal) = (unpack(self.now.load(Relaxed)), unpack(self.goal.load(Relaxed)));
+        let (now, goal) = (unpack_color(self.now.load(Relaxed)), unpack_color(self.goal.load(Relaxed)));
         if now == goal {
             return;
         }
@@ -32,7 +35,7 @@ impl EasedColor {
             (from as i32 + (gap + gap.signum() * (EASE_SHARE - 1)) / EASE_SHARE) as u8
         };
         let next = Color::rgb(ease(now.r, goal.r), ease(now.g, goal.g), ease(now.b, goal.b));
-        self.now.store(pack(next), Relaxed);
+        self.now.store(pack_color(next), Relaxed);
     }
 }
 
@@ -64,11 +67,11 @@ static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
 static SKY: AtomicU8 = AtomicU8::new(AUTOMATIC);
 static CURRENT_SKY: AtomicU8 = AtomicU8::new(0);
 
-const fn pack(c: Color) -> u32 {
+const fn pack_color(c: Color) -> u32 {
     (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
 }
 
-fn unpack(bits: u32) -> Color {
+fn unpack_color(bits: u32) -> Color {
     Color::rgb((bits >> 16) as u8, (bits >> 8) as u8, bits as u8)
 }
 
@@ -80,19 +83,19 @@ pub fn step() {
 }
 
 pub fn accent() -> Color {
-    unpack(ACCENT.now.load(Relaxed))
+    unpack_color(ACCENT.now.load(Relaxed))
 }
 
 pub fn accent_goal() -> Color {
-    unpack(ACCENT.goal.load(Relaxed))
+    unpack_color(ACCENT.goal.load(Relaxed))
 }
 
 pub fn set_accent(c: Color) {
-    ACCENT.goal.store(pack(c), Relaxed);
+    ACCENT.goal.store(pack_color(c), Relaxed);
 }
 
 pub fn wall_ink() -> Color {
-    unpack(WALL_INK.now.load(Relaxed))
+    unpack_color(WALL_INK.now.load(Relaxed))
 }
 
 pub fn wall_ink_is_easing() -> bool {
@@ -100,9 +103,9 @@ pub fn wall_ink_is_easing() -> bool {
 }
 
 pub fn set_wall_ink(c: Color, at_once: bool) {
-    WALL_INK.goal.store(pack(c), Relaxed);
+    WALL_INK.goal.store(pack_color(c), Relaxed);
     if at_once {
-        WALL_INK.now.store(pack(c), Relaxed);
+        WALL_INK.now.store(pack_color(c), Relaxed);
     }
 }
 
@@ -177,4 +180,33 @@ pub fn current_sky() -> Sky {
 pub fn set_current_sky(sky: Sky) {
     let index = Sky::ALL.iter().position(|s| *s == sky).unwrap_or(0);
     CURRENT_SKY.store(index as u8, Relaxed);
+}
+
+pub fn pack(into: &mut Packer) {
+    into.word(pack_color(accent_goal()));
+    for level in [&TEMPO_GOAL, &BOUNCE, &VOLUME, &VOLUME_BEFORE_MUTE] {
+        into.real(level.get());
+    }
+    into.flag(seconds());
+    into.flag(twelve_hour());
+    into.byte(SKY.load(Relaxed));
+}
+
+pub fn unpack(from: &mut Unpacker) -> Option<()> {
+    let accent = unpack_color(from.word()?);
+    let tempo = from.real(SLOWEST_TEMPO, FASTEST_TEMPO)?;
+    let [bounce, volume, before_mute] = [from.real(0.0, 1.0)?, from.real(0.0, 1.0)?, from.real(0.0, 1.0)?];
+    let (seconds, twelve_hour, sky) = (from.flag()?, from.flag()?, from.byte()?);
+
+    set_accent(accent);
+    ACCENT.now.store(pack_color(accent), Relaxed);
+    TEMPO_GOAL.set(tempo);
+    TEMPO.set(tempo);
+    set_bounce(bounce);
+    VOLUME.set(volume);
+    VOLUME_BEFORE_MUTE.set(before_mute);
+    set_seconds(seconds);
+    set_twelve_hour(twelve_hour);
+    SKY.store(sky, Relaxed);
+    Some(())
 }

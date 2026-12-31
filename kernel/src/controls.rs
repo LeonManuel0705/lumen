@@ -11,7 +11,7 @@ const SWITCH_WIDTH: i32 = 50;
 const SWITCH_HEIGHT: i32 = 28;
 const REST: f32 = 0.002;
 
-fn advance(spring: &mut Spring, dt: f32) -> bool {
+pub fn advance(spring: &mut Spring, dt: f32) -> bool {
     if spring.is_resting() {
         return false;
     }

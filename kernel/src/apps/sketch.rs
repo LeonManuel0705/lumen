@@ -1,10 +1,13 @@
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use crate::anim::Spring;
+use crate::arch;
 use crate::controls;
 use crate::gfx::stroke::{self, Dab};
 use crate::gfx::{shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
+use crate::pack::{Packer, Unpacker};
 use crate::sound::{self, Bed};
 use crate::theme;
 
@@ -21,12 +24,20 @@ const DOT: f32 = 9.0;
 const SMALLEST: f32 = 1.5;
 const LARGEST: f32 = 22.0;
 const WHEEL_STEP: f32 = 1.3;
+const WIDEST: f32 = 1.15;
 const FAST: f32 = 2200.0;
 const SPACING: f32 = 1.4;
 const FALL_GRAVITY: f32 = 2600.0;
 const UNWIND_SECONDS: f32 = 0.32;
 const SHEET_GRAIN: usize = 256;
 const PEN_LEVEL: f32 = 0.3;
+const REPLAY_DELAY: f32 = 0.3;
+const REPLAY_SECONDS: f32 = 0.9;
+const REPLAY_SHARE: u64 = 4;
+const HURRIED_SHARE: u64 = 2;
+const REPLAY_CHUNK: usize = 16;
+const PART_BYTES: usize = 6;
+const MOST_PARTS: usize = 240_000;
 
 const INKS: [Color; 5] = [
     Color::LUMEN_INK,
@@ -50,7 +61,11 @@ impl Stroke {
     }
 
     fn ink(&self, sheet: &mut Surface, from: usize) {
-        for i in from..self.dabs.len() {
+        self.ink_part(sheet, from..self.dabs.len());
+    }
+
+    fn ink_part(&self, sheet: &mut Surface, part: Range<usize>) {
+        for i in part {
             let before = self.dabs[i.saturating_sub(1)];
             stroke::segment(sheet, before, self.dabs[i], self.color, |sheet, x, y, c| sheet.soak(x, y, c));
         }
@@ -79,6 +94,14 @@ impl Ring {
     }
 }
 
+struct Replay {
+    wait: f32,
+    pace: usize,
+    share: u64,
+    stroke: usize,
+    dab: usize,
+}
+
 struct Falling {
     sheet: Surface,
     y: f32,
@@ -100,6 +123,7 @@ pub struct SketchApp {
     buttons: [Spring; BUTTONS],
     unwinding: Option<(Stroke, f32)>,
     falling: Option<Falling>,
+    replay: Option<Replay>,
     ring: Option<Ring>,
     accent: Color,
     dirty: Rect,
@@ -123,6 +147,7 @@ impl SketchApp {
             buttons: [HOVER; BUTTONS],
             unwinding: None,
             falling: None,
+            replay: None,
             ring: None,
             accent: theme::accent(),
             dirty: Rect::EMPTY,
@@ -168,6 +193,43 @@ impl SketchApp {
         self.dirty = self.dirty.union(&rect);
     }
 
+    fn replay_from_start(&mut self, wait: f32) {
+        let parts: usize = self.strokes.iter().map(|s| s.dabs.len()).sum();
+        let frames = REPLAY_SECONDS * arch::TICK_HZ as f32;
+        self.replay = Some(Replay { wait, pace: (parts as f32 / frames) as usize + 1, share: REPLAY_SHARE, stroke: 0, dab: 0 });
+    }
+
+    fn replay_on(&mut self, dt: f32) {
+        let Some(replay) = self.replay.as_mut() else { return };
+        if replay.wait > 0.0 {
+            replay.wait -= dt;
+            return;
+        }
+        let (started, share) = (arch::cycles(), arch::cycles_per_tick() / replay.share);
+        let (mut fresh, mut left) = (Rect::EMPTY, replay.pace);
+        while left > 0 && arch::cycles() - started < share {
+            let Some(stroke) = self.strokes.get(replay.stroke) else {
+                self.replay = None;
+                break;
+            };
+            let part = replay.dab..stroke.dabs.len().min(replay.dab + REPLAY_CHUNK.min(left));
+            stroke.ink_part(&mut self.sheet, part.clone());
+            fresh = stroke.dabs[part.start.saturating_sub(1)..part.end].iter().fold(fresh, |all, dab| all.union(&dab.bounds()));
+            left -= part.len().min(left);
+            replay.dab = part.end;
+            if replay.dab >= stroke.dabs.len() {
+                (replay.stroke, replay.dab) = (replay.stroke + 1, 0);
+            }
+        }
+        self.touch(fresh);
+    }
+
+    fn hurry_replay(&mut self) {
+        if let Some(replay) = self.replay.as_mut() {
+            *replay = Replay { wait: 0.0, pace: usize::MAX, share: HURRIED_SHARE, ..*replay };
+        }
+    }
+
     fn begin_stroke(&mut self, (x, y): (f32, f32)) {
         self.settle_unwinding();
         self.pen.0.current = x;
@@ -188,7 +250,7 @@ impl SketchApp {
         self.pen.0.step(dt);
         self.pen.1.step(dt);
         let speed = self.pen.0.velocity.abs().max(self.pen.1.velocity.abs());
-        let wanted = self.size.target * (1.15 - (speed / FAST).min(0.65));
+        let wanted = self.size.target * (WIDEST - (speed / FAST).min(0.65));
         self.width_now += (wanted - self.width_now) * 0.25;
         sound::hum(Bed::Pen, (speed / FAST).min(1.0) * PEN_LEVEL);
 
@@ -247,6 +309,7 @@ impl SketchApp {
         self.drawing = false;
         self.settle_unwinding();
         if let Some(stroke) = self.strokes.pop() {
+            self.replay = self.replay.take().filter(|replay| replay.stroke < self.strokes.len());
             self.redraw_sheet(stroke.bounds());
             sound::sweep(7, 12);
             self.unwinding = Some((stroke, 1.0));
@@ -263,6 +326,7 @@ impl SketchApp {
         if self.strokes.is_empty() {
             return;
         }
+        self.replay = None;
         self.cleared = core::mem::take(&mut self.strokes);
         sound::sweep(12, 2);
         let fresh = Surface::new(self.sheet.width(), self.sheet.height());
@@ -351,6 +415,39 @@ impl SketchApp {
 }
 
 impl App for SketchApp {
+    fn pack(&self, into: &mut Packer) {
+        into.byte(self.chosen as u8);
+        into.real(self.size.target);
+        let mut parts = 0;
+        let recent = self.strokes.iter().rev().take_while(|stroke| {
+            parts += stroke.dabs.len();
+            parts <= MOST_PARTS
+        });
+        for stroke in &self.strokes[self.strokes.len() - recent.count()..] {
+            let Color { r, g, b, a } = stroke.color;
+            into.bytes(&[r, g, b, a]);
+            into.word((stroke.dabs.len() * PART_BYTES) as u32);
+            stroke.dabs.iter().flat_map(|dab| dab.parts()).for_each(|part| into.short(part));
+        }
+    }
+
+    fn unpack(&mut self, from: &mut Unpacker) -> Option<()> {
+        self.chosen = (from.byte()? as usize).min(ACCENT);
+        self.size = Spring { current: 0.0, ..self.size };
+        self.size.set_target(from.real(SMALLEST, LARGEST)?);
+        while let Some([r, g, b, a]) = from.bytes(4) {
+            let Some(parcel) = from.parcel() else { break };
+            let mut parts = Unpacker::new(parcel);
+            let next = || Some(Dab::from_parts([parts.short()?, parts.short()?, parts.short()?], LARGEST * WIDEST));
+            let dabs: Vec<Dab> = core::iter::from_fn(next).collect();
+            if !dabs.is_empty() {
+                self.strokes.push(Stroke { color: Color::rgba(*r, *g, *b, *a), dabs });
+            }
+        }
+        self.replay_from_start(REPLAY_DELAY);
+        Some(())
+    }
+
     fn title(&self) -> &'static str {
         "Skizze"
     }
@@ -369,6 +466,12 @@ impl App for SketchApp {
             let old = self.sheet.full_rect();
             self.sheet.grow(roomy(width, self.sheet.width()), roomy(height, self.sheet.height()));
             let new = self.sheet.full_rect();
+            if let Some(replay) = self.replay.take() {
+                self.sheet.clear_rect(new, Color::TRANSPARENT);
+                self.replay_from_start(replay.wait);
+                self.touch(self.everything());
+                return;
+            }
             self.redraw_sheet(Rect::new(old.x1, 0, new.x1, old.y1));
             self.redraw_sheet(Rect::new(0, old.y1, new.x1, new.y1));
         }
@@ -376,6 +479,10 @@ impl App for SketchApp {
     }
 
     fn update(&mut self, dt: f32, input: &AppInput<'_>) {
+        if input.clicked || input.keys.iter().any(|event| event.pressed) {
+            self.hurry_replay();
+        }
+        self.replay_on(dt);
         if input.clicked {
             match self.button_under(input.cursor) {
                 Some(i) => self.choose(i),

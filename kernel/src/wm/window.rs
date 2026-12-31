@@ -1,15 +1,17 @@
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 
 use crate::anim::{easing, Spring, Tween};
 use crate::apps::{App, AppKind};
 use crate::display::{self, Frame};
 use crate::gfx::{font_data, shapes, text, Canvas, Color, Rect, Surface};
+use crate::pack::{Packer, Unpacker};
 use crate::sound;
 
 use super::genie::{Flow, Genie};
 use super::glide::Glide;
 use super::overview::Cell;
-use super::TOP_BAR_FLOOR;
+use super::{SPACES, TOP_BAR_FLOOR};
 
 pub const TITLE_BAR: i32 = 38;
 pub const CORNER: i32 = 20;
@@ -111,6 +113,37 @@ impl Window {
             last_ink: Rect::EMPTY,
             first_frame: true,
         }
+    }
+
+    pub fn app_state(&self) -> Vec<u8> {
+        let mut state = Packer::default();
+        self.app.pack(&mut state);
+        state.finish()
+    }
+
+    pub fn pack(&self, into: &mut Packer) {
+        into.byte(self.kind.slot() as u8);
+        into.byte(self.space as u8);
+        into.flag(self.minimized || self.is_pouring());
+        let (w, h) = self.content_size();
+        for value in [self.x, self.y, self.home.0, self.home.1, w as f32, h as f32] {
+            into.real(value);
+        }
+    }
+
+    pub fn unpack(&mut self, from: &mut Unpacker, screen: (f32, f32)) -> Option<()> {
+        self.space = (from.byte()? as usize).min(SPACES - 1);
+        let minimized = from.flag()?;
+        let mut along = |length: f32| from.real(-length, length);
+        let (x, y) = (along(screen.0)?, along(screen.1)?);
+        self.home = (along(screen.0)?, along(screen.1)?);
+        self.fit((along(screen.0)? as i32, along(screen.1)? as i32), (screen.0, screen.1 - TOP_BAR_FLOOR));
+        self.place(x, y, screen);
+        if minimized {
+            self.minimized = true;
+            self.open.finish();
+        }
+        Some(())
     }
 
     fn smallest(&self) -> (i32, i32) {

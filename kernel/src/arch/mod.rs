@@ -1,4 +1,5 @@
 pub mod ac97;
+pub mod ata;
 pub mod gdt;
 pub mod idt;
 pub mod pci;

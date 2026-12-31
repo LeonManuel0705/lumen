@@ -11,8 +11,9 @@ use alloc::vec::Vec;
 use crate::apps::{AppInput, AppKind};
 use crate::display::Frame;
 use crate::gfx::{Canvas, Damage, Patches, Rect};
-use crate::dock::SLOTS;
+use crate::dock::{Dock, SLOTS};
 use crate::input::KeyBatch;
+use crate::pack::{Packer, Unpacker};
 use crate::sound;
 use crate::theme;
 
@@ -40,6 +41,11 @@ const RETREAT_STAGGER: f32 = 0.04;
 const RETREAT_LATEST: f32 = 0.12;
 const WORTH_SPLITTING: i64 = 85;
 const SPACE_NOTES: [i32; SPACES] = [5, 7, 8];
+
+struct Kept {
+    by: u32,
+    state: Vec<u8>,
+}
 
 struct Drag {
     id: u32,
@@ -73,6 +79,7 @@ pub struct WindowManager {
     title_click: (u32, f32),
     tiles: [[f32; 4]; SLOTS],
     poured: Vec<AppKind>,
+    kept: [Kept; SLOTS],
 }
 
 impl WindowManager {
@@ -92,6 +99,7 @@ impl WindowManager {
             title_click: (0, DOUBLE_CLICK_SECONDS),
             tiles,
             poured: Vec::new(),
+            kept: [const { Kept { by: 0, state: Vec::new() } }; SLOTS],
         }
     }
 
@@ -157,11 +165,61 @@ impl WindowManager {
         let y = y.clamp(TOP_BAR_FLOOR, (self.screen.1 - height as f32 - 8.0).max(TOP_BAR_FLOOR));
         let mut win = Window::new(id, kind, (x, y), self.tiles[kind.slot()], delay);
         win.space = self.spaces.current();
+        win.app.unpack(&mut Unpacker::new(&self.state_of(kind)));
         if delay == 0.0 {
             sound::open(win.center_x());
         }
         self.windows.push(win);
         crate::serial_println!("[wm] window {} opened ({}x{})", id, width, height);
+    }
+
+    fn state_of(&self, kind: AppKind) -> Vec<u8> {
+        let kept = &self.kept[kind.slot()];
+        let newest = self.windows.iter().filter(|w| w.kind == kind && w.id >= kept.by).max_by_key(|w| w.id);
+        newest.map_or_else(|| kept.state.clone(), |win| win.app_state())
+    }
+
+    fn drop_where(&mut self, is_gone: impl Fn(&Window) -> bool) {
+        for win in self.windows.iter().filter(|w| is_gone(w)) {
+            let kept = &mut self.kept[win.kind.slot()];
+            if win.id >= kept.by {
+                *kept = Kept { by: win.id, state: win.app_state() };
+            }
+        }
+        self.windows.retain(|w| !is_gone(w));
+    }
+
+    pub fn pack(&self, into: &mut Packer) {
+        for slot in 0..SLOTS {
+            into.parcel(&self.state_of(Dock::app(slot)));
+        }
+        into.byte(self.spaces.current() as u8);
+        for win in self.windows.iter().filter(|w| !w.is_leaving()) {
+            win.pack(into);
+        }
+    }
+
+    pub fn unpack(&mut self, from: &mut Unpacker, delay: f32, stagger: f32) -> Option<()> {
+        for kept in self.kept.iter_mut() {
+            kept.state = from.parcel()?.to_vec();
+        }
+        let current = (from.byte()? as usize).min(SPACES - 1);
+        self.spaces.appear_at(current);
+        while let Some(slot) = from.byte() {
+            let kind = Dock::app((slot as usize).min(SLOTS - 1));
+            if self.is_open(kind) {
+                return None;
+            }
+            let arrival = delay + self.windows.len() as f32 * stagger;
+            let mut win = Window::new(self.next_id, kind, (0.0, 0.0), self.tiles[kind.slot()], arrival);
+            win.unpack(from, self.screen)?;
+            win.away = win.space != current;
+            win.app.unpack(&mut Unpacker::new(&self.kept[kind.slot()].state));
+            crate::serial_println!("[wm] window {} opened ({}x{}) again", win.id, win.width, win.height);
+            self.next_id += 1;
+            self.windows.push(win);
+        }
+        Some(())
     }
 
     pub fn set_clock(&mut self, day_seconds: u32) {
@@ -231,7 +289,7 @@ impl WindowManager {
     }
 
     pub fn close_all(&mut self) {
-        self.windows.retain(|w| !w.minimized || w.away);
+        self.drop_where(|w| w.minimized && !w.away);
         for win in self.windows.iter_mut().filter(|w| !w.is_leaving() && !w.away) {
             win.begin_close();
         }
@@ -239,7 +297,7 @@ impl WindowManager {
 
     pub fn close_others(&mut self) {
         let Some(keep) = self.focused_id() else { return };
-        self.windows.retain(|w| w.id == keep || !w.minimized || w.away);
+        self.drop_where(|w| w.id != keep && w.minimized && !w.away);
         for win in self.windows.iter_mut().filter(|w| w.id != keep && !w.is_leaving() && !w.away) {
             win.begin_close();
         }
@@ -502,7 +560,7 @@ impl WindowManager {
         if !pointer.held {
             self.pressing = None;
         }
-        self.windows.retain(|w| !w.is_gone());
+        self.drop_where(|w| w.is_gone());
     }
 
     pub fn settle(&mut self) {

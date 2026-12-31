@@ -1,4 +1,5 @@
-use pc_keyboard::{layouts, DecodedKey, HandleControl, KeyCode, KeyState, Keyboard, ScancodeSet1};
+use pc_keyboard::layouts::{AnyLayout, De105Key, Us104Key};
+use pc_keyboard::{DecodedKey, HandleControl, KeyCode, KeyState, Keyboard, ScancodeSet1};
 use spin::{Lazy, Mutex};
 
 const QUEUE: usize = 32;
@@ -74,7 +75,8 @@ impl KeyBatch {
 }
 
 struct State {
-    kbd: Keyboard<layouts::Us104Key, ScancodeSet1>,
+    kbd: Keyboard<AnyLayout, ScancodeSet1>,
+    german: bool,
     mods: Mods,
     queue: [KeyEvent; QUEUE],
     head: usize,
@@ -83,8 +85,11 @@ struct State {
 }
 
 static STATE: Lazy<Mutex<State>> = Lazy::new(|| {
+    let german = option_env!("LUMEN_KEYBOARD") == Some("de");
+    let layout = if german { AnyLayout::De105Key(De105Key) } else { AnyLayout::Us104Key(Us104Key) };
     Mutex::new(State {
-        kbd: Keyboard::new(ScancodeSet1::new(), layouts::Us104Key, HandleControl::Ignore),
+        kbd: Keyboard::new(ScancodeSet1::new(), layout, HandleControl::Ignore),
+        german,
         mods: Mods::default(),
         queue: [KeyEvent::NONE; QUEUE],
         head: 0,
@@ -94,7 +99,8 @@ static STATE: Lazy<Mutex<State>> = Lazy::new(|| {
 });
 
 pub fn init() {
-    Lazy::force(&STATE);
+    let german = STATE.lock().german;
+    crate::serial_println!("[input] keyboard layout {}", if german { "de" } else { "us" });
 }
 
 pub fn process_byte(scancode: u8) {
@@ -102,7 +108,7 @@ pub fn process_byte(scancode: u8) {
     let Ok(Some(event)) = s.kbd.add_byte(scancode) else {
         return;
     };
-    let code = event.code;
+    let code = if s.german { german_key(event.code) } else { event.code };
     let pressed = !matches!(event.state, KeyState::Up);
 
     match code {
@@ -149,6 +155,14 @@ pub fn take_events() -> KeyBatch {
         }
         batch
     })
+}
+
+fn german_key(code: KeyCode) -> KeyCode {
+    match code {
+        KeyCode::Y => KeyCode::Z,
+        KeyCode::Z => KeyCode::Y,
+        other => other,
+    }
 }
 
 fn key_from_code(code: KeyCode) -> Key {

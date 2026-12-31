@@ -29,8 +29,6 @@ const SKY_PITCH: i32 = 42;
 const SKY_RADIUS: f32 = 13.0;
 const SLIDER_WIDTH: i32 = 170;
 const NUMBER_WIDTH: i32 = 62;
-const SLOWEST: f32 = 0.1;
-const FASTEST: f32 = 2.0;
 const SNAP: f32 = 0.025;
 const STEP: f32 = 0.05;
 const REST: f32 = 0.002;
@@ -53,11 +51,11 @@ pub struct SettingsApp {
 }
 
 fn tempo_to_slider(tempo: f32) -> f32 {
-    (tempo - SLOWEST) / (FASTEST - SLOWEST)
+    (tempo - theme::SLOWEST_TEMPO) / (theme::FASTEST_TEMPO - theme::SLOWEST_TEMPO)
 }
 
 fn slider_to_tempo(value: f32) -> f32 {
-    SLOWEST + value * (FASTEST - SLOWEST)
+    theme::SLOWEST_TEMPO + value * (theme::FASTEST_TEMPO - theme::SLOWEST_TEMPO)
 }
 
 fn snapped(value: f32, normal: f32) -> f32 {
