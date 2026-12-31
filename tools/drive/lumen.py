@@ -149,7 +149,9 @@ class Lumen:
         time.sleep(rest)
 
     def shot(self, name):
-        path = os.path.join(self.shots or self.room, f"{name}.ppm")
+        return self.picture(os.path.join(self.shots or self.room, f"{name}.ppm"))
+
+    def picture(self, path):
         self.command(f"screendump {path}")
         with open(path, "rb") as picture:
             return picture.read()
@@ -168,6 +170,7 @@ class Lumen:
 
     def is_moving(self):
         self.move(80, 600)
-        before = self.shot("alive-1")
+        path = os.path.join(self.room, "alive.ppm")
+        before = self.picture(path)
         self.move(1200, 600)
-        return before != self.shot("alive-2")
+        return before != self.picture(path)

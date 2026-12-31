@@ -1,3 +1,5 @@
+use alloc::vec::Vec;
+
 use super::snap::Zone;
 use super::window::{Placement, Window};
 use super::{WindowManager, FILL_BOTTOM, SNAP_MARGIN, TOP_BAR_FLOOR};
@@ -188,21 +190,23 @@ impl WindowManager {
 
     pub fn undo_layout(&mut self) {
         let screen = self.screen;
-        for (id, earlier, before_snap) in core::mem::take(&mut self.layout_memory) {
-            if let Some(win) = self.windows.iter_mut().find(|w| w.id == id && w.is_present()) {
-                win.glide_onto(earlier, screen);
-                win.before_snap = before_snap;
+        let windows = &mut self.windows;
+        self.layout_memory.retain(|(id, earlier, before_snap)| {
+            let Some(win) = windows.iter_mut().find(|w| w.id == *id) else { return false };
+            if win.is_present() {
+                win.glide_onto(*earlier, screen);
+                win.before_snap = *before_snap;
             }
-        }
+            win.away
+        });
     }
 
     fn remember_layout(&mut self) {
-        self.layout_memory = self
-            .windows
-            .iter()
-            .filter(|w| w.is_present())
-            .map(|w| (w.id, w.placement(), w.before_snap))
-            .collect();
+        let present = self.windows.iter().filter(|w| w.is_present());
+        let fresh: Vec<_> = present.map(|w| (w.id, w.placement(), w.before_snap)).collect();
+        let elsewhere = |id: u32| self.windows.iter().any(|w| w.id == id && w.away);
+        self.layout_memory.retain(|(id, ..)| elsewhere(*id));
+        self.layout_memory.extend(fresh);
     }
 
     pub fn swap_focused(&mut self) {

@@ -202,6 +202,11 @@ pub fn chime(degree: i32) {
     play(&[pluck(degree, 0.22, 0.0)]);
 }
 
+pub fn gather(back: bool) {
+    let (from, to) = if back { (10, 6) } else { (6, 10) };
+    play(&[Tone { bend_to: note(to), attack: 0.03, decay: 0.16, partial_level: 0.1, ..pluck(from, 0.15, 0.0) }]);
+}
+
 pub fn sweep(from: i32, to: i32) {
     play_on_stage(Tone { bend_to: note(to), attack: 0.02, decay: 0.14, partial_level: 0.1, ..pluck(from, 0.14, 0.0) });
 }

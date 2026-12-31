@@ -156,7 +156,7 @@ impl Surface {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn blit_into<C: Canvas>(&self, dst: &mut C, x: i32, y: i32, w: i32, h: i32, opacity: u8) {
+    pub fn blit_into<C: Canvas>(&self, dst: &mut C, x: i32, y: i32, w: i32, h: i32, opacity: u8, smooth: bool) {
         if w == self.width as i32 && h == self.height as i32 {
             return self.blit(dst, x, y, opacity);
         }
@@ -181,7 +181,7 @@ impl Surface {
             *column = sx.min(self.width - 1) as u16;
         }
         let mut row = [Color::TRANSPARENT; SCRATCH_ROW];
-        let smooth = w < self.width as i32;
+        let smooth = smooth && w < self.width as i32;
         for py in y0..y1 {
             let sy = (((py - y) as i64 * step_y >> 16) as usize).min(self.height - 1);
             let below = (sy + smooth as usize).min(self.height - 1);

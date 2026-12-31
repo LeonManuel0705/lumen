@@ -94,8 +94,10 @@ impl Color {
             let inked = if self.a == 0 { other } else { self };
             return inked.with_alpha(inked.a / 2);
         }
-        let mix = |a: u8, b: u8| ((a as u16 + b as u16) / 2) as u8;
-        Color { r: mix(self.r, other.r), g: mix(self.g, other.g), b: mix(self.b, other.b), a: mix(self.a, other.a) }
+        let pack = |c: Color| u32::from_le_bytes([c.r, c.g, c.b, c.a]);
+        let (one, two) = (pack(self), pack(other));
+        let [r, g, b, a] = ((one & two) + (((one ^ two) >> 1) & 0x7F7F_7F7F)).to_le_bytes();
+        Color { r, g, b, a }
     }
 
     pub fn lerp(a: Color, b: Color, t: u8) -> Color {

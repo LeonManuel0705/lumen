@@ -69,6 +69,7 @@ pub struct WindowManager {
     ghost: Ghost,
     spaces: Spaces,
     overview: Overview,
+    pointer_at: (f32, f32),
     title_click: (u32, f32),
     tiles: [[f32; 4]; SLOTS],
     poured: Vec<AppKind>,
@@ -87,6 +88,7 @@ impl WindowManager {
             ghost: Ghost::new(),
             spaces: Spaces::new(width),
             overview: Overview::new(),
+            pointer_at: (width * 0.5, height * 0.5),
             title_click: (0, DOUBLE_CLICK_SECONDS),
             tiles,
             poured: Vec::new(),
@@ -280,7 +282,7 @@ impl WindowManager {
     }
 
     pub fn retreat(&mut self) {
-        for (step, win) in self.windows.iter_mut().rev().filter(|w| w.is_present()).enumerate() {
+        for (step, win) in self.windows.iter_mut().rev().filter(|w| w.is_on_show()).enumerate() {
             win.retreat((step as f32 * RETREAT_STAGGER).min(RETREAT_LATEST));
         }
     }
@@ -292,6 +294,10 @@ impl WindowManager {
     }
 
     pub fn go_to_space(&mut self, space: usize) {
+        self.travel(space, self.dragging.as_ref().map(|drag| drag.id));
+    }
+
+    fn travel(&mut self, space: usize, companion: Option<u32>) {
         if space == self.spaces.current() || space >= SPACES {
             return;
         }
@@ -299,13 +305,15 @@ impl WindowManager {
         self.spaces.go_to(space);
         sound::chime(SPACE_NOTES[space]);
         self.leave_overview();
-        let companion = self.dragging.as_ref().map(|drag| drag.id);
         self.resizing = None;
         self.pressing = None;
         for win in self.windows.iter_mut() {
             if Some(win.id) == companion {
                 win.space = space;
                 win.carried = true;
+            } else if win.carried {
+                win.carried = false;
+                win.glide.shift([-self.spaces.offset_of(win.space), 0.0, 0.0, 0.0]);
             }
             if win.away {
                 win.redraw();
@@ -320,16 +328,14 @@ impl WindowManager {
     }
 
     pub fn carry_to_space(&mut self, space: usize) {
-        let from = self.spaces.current();
-        if space == from || space >= SPACES {
+        if space == self.spaces.current() {
             return;
         }
-        if let Some(win) = self.windows.iter_mut().rev().find(|w| w.is_present()) {
-            win.space = space;
-            win.carried = true;
+        let companion = self.windows.iter_mut().rev().find(|w| w.is_present()).map(|win| {
             win.lift.nudge(RAISE_KICK);
-        }
-        self.go_to_space(space);
+            win.id
+        });
+        self.travel(space, companion);
     }
 
     pub fn space_look(&self) -> (f32, f32, [bool; SPACES]) {
@@ -430,9 +436,10 @@ impl WindowManager {
         let cursor = pointer.at;
         let real_dt = dt / theme::tempo();
         self.title_click.1 += real_dt;
-        let settled = !self.is_overview() && self.overview.share() == 0.0;
+        self.pointer_at = cursor;
+        let hands_on = !self.is_overview();
         self.update_overview(dt, pointer);
-        if pointer.clicked && settled {
+        if pointer.clicked && hands_on {
             self.press(cursor.0, cursor.1);
         }
         if !pointer.held {
@@ -454,7 +461,7 @@ impl WindowManager {
             .windows
             .iter()
             .rfind(|w| w.is_interactive() && w.contains(cursor.0, cursor.1))
-            .filter(|_| !pointer.covered && settled)
+            .filter(|_| !pointer.covered && hands_on)
             .map(|w| w.id);
         let dragging_id = self.dragging.as_ref().map(|drag| drag.id);
         let zone = self.dragging.as_ref().and_then(|drag| drag.zone);
@@ -502,8 +509,7 @@ impl WindowManager {
         self.ghost = Ghost::new();
         self.overview = Overview::new();
         for win in self.windows.iter_mut() {
-            win.finish_genie();
-            win.cell = None;
+            win.settle();
         }
     }
 

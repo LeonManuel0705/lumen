@@ -54,7 +54,8 @@ pub struct Window {
     pub carried: bool,
     pub shift: f32,
     pub cell: Option<Cell>,
-    pub zoom: f32,
+    zoom: f32,
+    smooth: bool,
     pub before_snap: Option<Placement>,
     pub lift: Spring,
     pub glide: Glide,
@@ -93,6 +94,7 @@ impl Window {
             shift: 0.0,
             cell: None,
             zoom: 0.0,
+            smooth: false,
             before_snap: None,
             lift: Spring::new(0.0, 190.0, 22.0),
             glide: Glide::new(),
@@ -218,6 +220,20 @@ impl Window {
         self.retreat = None;
         self.moved = true;
         crate::serial_println!("[wm] window {} restored", self.id);
+    }
+
+    pub fn settle(&mut self) {
+        self.finish_genie();
+        self.retreat = None;
+        self.cell = None;
+        self.set_zoom(0.0, false);
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32, resting: bool) {
+        let smooth = resting && zoom > 0.0;
+        self.moved |= self.cell.is_some() && (zoom, smooth) != (self.zoom, self.smooth);
+        self.zoom = zoom;
+        self.smooth = smooth;
     }
 
     pub fn is_on_show(&self) -> bool {
@@ -629,7 +645,7 @@ impl Window {
 
         let inset = (CONTENT_INSET as f32 * scale) as i32;
         self.surface
-            .blit_into(canvas, x + inset, y + bar_h, w - inset * 2, h - bar_h - inset, opacity);
+            .blit_into(canvas, x + inset, y + bar_h, w - inset * 2, h - bar_h - inset, opacity, self.smooth);
 
         let grip_color = Color::WHITE.with_alpha(toward(100.0, 170.0));
         let grip_dot = ((2.0 * scale) as i32).max(1);

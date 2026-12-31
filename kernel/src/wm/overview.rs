@@ -65,7 +65,7 @@ impl WindowManager {
     pub fn leave_overview(&mut self) {
         if self.is_overview() {
             self.overview.share.set_target(0.0);
-            sound::sweep(10, 6);
+            sound::gather(true);
         }
     }
 
@@ -78,9 +78,10 @@ impl WindowManager {
         }
         shown.sort_unstable();
         self.overview.chosen = self.focused_id().or(Some(shown[0].1));
+        self.overview.pointer = self.pointer_at;
         self.overview.share.set_target(1.0);
         crate::serial_println!("[wm] overview of {} windows", shown.len());
-        sound::sweep(6, 10);
+        sound::gather(false);
 
         let rows = if shown.len() > 3 { 2 } else { 1 };
         let columns = shown.len().div_ceil(rows);
@@ -109,6 +110,7 @@ impl WindowManager {
         let nearest = self
             .windows
             .iter()
+            .filter(|w| w.is_on_show())
             .filter_map(|w| {
                 let to = w.cell?.center;
                 let (along, across) = if dx != 0 {
@@ -126,7 +128,7 @@ impl WindowManager {
 
     pub fn choose_next(&mut self, back: bool) {
         let mut order: alloc::vec::Vec<(usize, u32)> =
-            self.windows.iter().filter(|w| w.cell.is_some()).map(|w| (w.space, w.id)).collect();
+            self.windows.iter().filter(|w| w.cell.is_some() && w.is_on_show()).map(|w| (w.space, w.id)).collect();
         order.sort_unstable();
         let Some(at) = order.iter().position(|(_, id)| Some(*id) == self.overview.chosen) else { return };
         let step = if back { order.len() - 1 } else { 1 };
@@ -135,6 +137,7 @@ impl WindowManager {
 
     pub fn pick_chosen(&mut self) {
         let Some(id) = self.overview.chosen() else { return };
+        crate::serial_println!("[wm] picked window {}", id);
         self.leave_overview();
         let Some(index) = self.windows.iter().position(|w| w.id == id) else { return };
         self.go_to_space(self.windows[index].space);
@@ -151,7 +154,7 @@ impl WindowManager {
         let share = self.overview.share();
         let gone = !self.is_overview() && share == 0.0;
         for win in self.windows.iter_mut() {
-            win.zoom = share;
+            win.set_zoom(share, self.overview.share.is_resting());
             if gone {
                 win.cell = None;
             }
@@ -159,7 +162,9 @@ impl WindowManager {
         if !self.is_overview() {
             return;
         }
-        let under = |at: (f32, f32)| self.windows.iter().rfind(|w| w.cell.is_some() && w.frame_contains(at)).map(|w| w.id);
+        let under = |at: (f32, f32)| {
+            self.windows.iter().rfind(|w| w.cell.is_some() && w.is_on_show() && w.frame_contains(at)).map(|w| w.id)
+        };
         if pointer.at != self.overview.pointer {
             self.overview.pointer = pointer.at;
             self.overview.chosen = under(pointer.at).or(self.overview.chosen);

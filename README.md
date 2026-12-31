@@ -133,6 +133,9 @@ click one to bring it to the front, close one with the red dot or tuck it away w
 one, and launch apps from the dock by clicking or with the number keys 1 to 6. A tucked away
 window comes back from its dock icon.
 
+Whatever speaks of every window means those of the space you are in; only the overview looks into
+all three.
+
 | Keys | Effect |
 |:---|:---|
 | Ctrl-L | Lock the screen again |
@@ -246,11 +249,11 @@ window comes back from its dock icon.
 python3 tools/drive/check.py
 ```
 
-That builds Lumen with the compositor self-test, boots it without a display, and walks through
-every app, the window arrangements, the skies, the sound and the lock screen. Then it hammers random keys,
-clicks and throws at a second boot. It fails on a panic, a stale pixel or a picture that stands
-still, and prints the seed and the last actions so `--seed` can play the same input again.
-`--shots <folder>` keeps screenshots of the tour.
+That builds Lumen with the compositor self-test, boots it twice without a display, and walks
+through every app, the window arrangements, the spaces, the overview, the skies, the sound and
+the lock screen. Then it hammers random keys, clicks and throws at another boot. It fails on a
+panic, a stale pixel or a picture that stands still, and prints the seed and the last actions so
+`--seed` can play the same input again. `--shots <folder>` keeps screenshots of the tour.
 
 ## Repository layout
 

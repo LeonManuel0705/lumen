@@ -5,6 +5,7 @@ import random
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from lumen import Lumen, build
 
@@ -64,6 +65,14 @@ def spaces(vm):
     vm.shot("carried")
     vm.key("ctrl-left", rest=0.1)
     vm.key("ctrl-left", rest=0.9)
+    vm.key("alt-g", rest=0.6)
+    vm.key("alt-shift-2", rest=0.15)
+    vm.shot("turning-back")
+    vm.key("alt-1", rest=0.2)
+    vm.key("alt-shift-1", rest=0.9)
+    vm.key("alt-u", rest=0.6)
+    vm.key("alt-2", rest=0.8)
+    vm.key("alt-shift-1", rest=0.9)
     vm.move(400, 215)
     vm.press()
     vm.move(520, 300, steps=6)
@@ -86,6 +95,18 @@ def overview(vm):
     vm.key("alt-2", rest=0.9)
     vm.key("3", rest=0.7)
     vm.key("6", rest=0.7)
+    newest = vm.serial().split(" opened (")[-2].split()[-1]
+    vm.key("alt-spc", rest=0.6)
+    vm.key("alt-shift-3", rest=0.1)
+    vm.key("ctrl-shift-right", rest=0.1)
+    vm.key("ret", rest=0.25)
+    if not vm.serial().rstrip().endswith(f"[wm] picked window {newest}"):
+        return f"the overview did not pick the focused window {newest}"
+    vm.key("ctrl-m", rest=0.1)
+    vm.key("alt-spc", rest=0.2)
+    vm.key("tab", rest=0.1)
+    vm.key("ret", rest=0.8)
+    vm.key("6", rest=1.0)
     vm.key("alt-spc", rest=0.15)
     vm.shot("spreading")
     vm.key("alt-spc", rest=0.2)
@@ -219,7 +240,10 @@ def lock(vm):
     vm.unlock()
 
 
-TOUR = [windows, throws, spaces, overview, clock, ball, sound, genie, colours, sketch, skies, weather, crowd, lock]
+TOURS = {
+    "windows": [windows, throws, spaces, overview, genie, lock],
+    "apps": [clock, ball, sound, colours, sketch, skies, weather, crowd],
+}
 
 
 EVIDENCE = {
@@ -235,11 +259,11 @@ EVIDENCE = {
 }
 
 
-def tour(vm):
+def tour(vm, stages):
     vm.unlock()
     if "[wm] window 2 opened" not in vm.serial():
         return "unlock: the desktop did not open its two windows"
-    for stage in TOUR:
+    for stage in stages:
         seen = len(vm.serial())
         complaint = stage(vm)
         if complaint:
@@ -312,6 +336,15 @@ def drive(name, play, shots, recording):
     return False
 
 
+def guided(shots):
+    with ThreadPoolExecutor() as pool:
+        walks = [
+            pool.submit(run, f"tour of the {name}", lambda vm, stages=stages: tour(vm, stages), shots)
+            for name, stages in TOURS.items()
+        ]
+        return all([walk.result() for walk in walks])
+
+
 def main():
     options = argparse.ArgumentParser(description="Drive Lumen headless and look for stale pixels and panics")
     options.add_argument("--no-build", action="store_true", help="use the disk image from the last build")
@@ -325,7 +358,7 @@ def main():
         os.makedirs(chosen.shots, exist_ok=True)
     if not chosen.no_build:
         build()
-    fine = chosen.skip_tour or run("tour", tour, chosen.shots)
+    fine = chosen.skip_tour or guided(chosen.shots)
     if chosen.seconds > 0:
         seed = chosen.seed if chosen.seed is not None else random.randrange(1_000_000)
         print(f"random input with seed {seed} for {chosen.seconds:g} seconds", flush=True)

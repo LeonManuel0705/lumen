@@ -7,7 +7,7 @@ use crate::dawn::Dawn;
 use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
-use crate::input::{Key, KeyBatch, KeyEvent, Snapshot};
+use crate::input::{Key, KeyBatch, KeyEvent, Mods, Snapshot};
 use crate::pager::Pager;
 use crate::sky::Sky;
 use crate::sound;
@@ -26,6 +26,7 @@ enum ShellMode {
 
 const MAX_RIPPLES: usize = 8;
 const LOCK_KEY: Key = Key::Char('l');
+const MUTE_KEY: Key = Key::Char('t');
 const LOCK_SECONDS: f32 = 0.45;
 const TOP_BAR_LIFT: f32 = 22.0;
 const HINT_FROM_BOTTOM: f32 = 138.0;
@@ -354,10 +355,20 @@ impl Scene {
             Key::Right if !event.mods.ctrl => self.windows.choose_beside(1, 0),
             Key::Up => self.windows.choose_beside(0, -1),
             Key::Down => self.windows.choose_beside(0, 1),
-            Key::Char(c) => return !(LOCK_KEY == event.key && event.mods.ctrl || ('1'..='6').contains(&c)),
-            _ => return !(event.mods.ctrl && matches!(event.key, Key::Left | Key::Right)),
+            _ => return !self.leaves_overview(event),
         }
         true
+    }
+
+    fn leaves_overview(&self, event: &KeyEvent) -> bool {
+        let Mods { shift, ctrl, alt } = event.mods;
+        match event.key {
+            LOCK_KEY => ctrl,
+            MUTE_KEY => alt,
+            Key::Char(c) if ('1'..='6').contains(&c) => !shift && !ctrl && (!alt || space_key(c).is_some()),
+            Key::Left | Key::Right => ctrl && !alt && !shift,
+            _ => false,
+        }
     }
 
     fn handle_shortcuts(&mut self, keys: &KeyBatch) -> KeyBatch {
@@ -385,7 +396,7 @@ impl Scene {
                 Key::Char('m') if event.mods.ctrl => self.windows.minimize_focused(),
                 Key::Char('m') if event.mods.alt && event.mods.shift => self.windows.minimize_others(),
                 Key::Char('d') if event.mods.alt => self.windows.toggle_desktop(),
-                Key::Char('t') if event.mods.alt => {
+                MUTE_KEY if event.mods.alt => {
                     theme::toggle_mute();
                     sound::chime(8);
                 }

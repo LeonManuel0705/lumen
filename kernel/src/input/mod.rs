@@ -22,7 +22,7 @@ pub fn dispatch_irq() {
     }
 }
 
-pub use keyboard::{Key, KeyBatch, KeyEvent};
+pub use keyboard::{Key, KeyBatch, KeyEvent, Mods};
 
 pub struct Snapshot {
     pub mouse_dx: i32,
