@@ -6,19 +6,23 @@ use crate::controls::{Slider, Switch};
 use crate::gfx::{font_data, shapes, text, Color, Rect, Surface};
 use crate::input::Key;
 use crate::sky::Sky;
-use crate::theme;
+use crate::{sound, theme};
 
 use super::{App, AppInput};
 
 const MARGIN: i32 = 12;
 const LABEL_X: i32 = 26;
-const ROWS: usize = 5;
+const ROWS: usize = 6;
 const SKY: usize = 0;
 const TEMPO: usize = 1;
 const BOUNCE: usize = 2;
-const SECONDS: usize = 3;
-const TWELVE: usize = 4;
-const LABELS: [&str; ROWS] = ["Himmel", "Tempo", "Federung", "Sekunden", "12 Stunden"];
+const VOLUME: usize = 3;
+const SECONDS: usize = 4;
+const TWELVE: usize = 5;
+const LABELS: [&str; ROWS] = ["Himmel", "Tempo", "Federung", "Ton", "Sekunden", "12 Stunden"];
+const SLIDERS: [usize; 3] = [TEMPO, BOUNCE, VOLUME];
+const VOLUME_NOTES: f32 = 10.0;
+const LOWEST_NOTE: i32 = 5;
 
 const SKIES: usize = Sky::ALL.len() + 1;
 const SKY_PITCH: i32 = 42;
@@ -34,8 +38,7 @@ const REST: f32 = 0.002;
 pub struct SettingsApp {
     width: i32,
     height: i32,
-    tempo: Slider,
-    bounce: Slider,
+    sliders: [Slider; SLIDERS.len()],
     seconds: Switch,
     twelve: Switch,
     sky: usize,
@@ -70,8 +73,7 @@ impl SettingsApp {
         let mut app = Self {
             width: width as i32,
             height: height as i32,
-            tempo: Slider::new(tempo_to_slider(theme::tempo_goal())),
-            bounce: Slider::new(theme::bounce()),
+            sliders: [tempo_to_slider(theme::tempo_goal()), theme::bounce(), theme::volume()].map(Slider::new),
             seconds: Switch::new(theme::seconds()),
             twelve: Switch::new(theme::twelve_hour()),
             sky,
@@ -127,28 +129,50 @@ impl SettingsApp {
         self.sky = i;
         self.sky_ring.set_target(i as f32);
         self.skies[i].nudge(-12.0);
+        sound::strike(LOWEST_NOTE + i as i32, 0.6);
         theme::choose_sky(i.checked_sub(1).map(|i| Sky::ALL[i]));
         self.dirty = true;
     }
 
+    fn slider(&mut self, row: usize) -> &mut Slider {
+        &mut self.sliders[row - TEMPO]
+    }
+
+    fn normal(row: usize) -> f32 {
+        match row {
+            TEMPO => tempo_to_slider(theme::NORMAL_TEMPO),
+            BOUNCE => theme::NORMAL_BOUNCE,
+            _ => theme::NORMAL_VOLUME,
+        }
+    }
+
     fn slide(&mut self, row: usize, value: f32) {
-        if row == TEMPO {
-            let value = snapped(value, tempo_to_slider(theme::NORMAL_TEMPO));
-            self.tempo.set(value);
-            theme::set_tempo(slider_to_tempo(self.tempo.value()));
-        } else {
-            self.bounce.set(snapped(value, theme::NORMAL_BOUNCE));
-            theme::set_bounce(self.bounce.value());
+        self.slider(row).set(snapped(value, Self::normal(row)));
+        let value = self.slider(row).value();
+        match row {
+            TEMPO => theme::set_tempo(slider_to_tempo(value)),
+            BOUNCE => theme::set_bounce(value),
+            _ => {
+                let note = |volume: f32| (volume * VOLUME_NOTES + 0.5) as i32;
+                let before = theme::volume();
+                theme::set_volume(value);
+                if note(before) != note(value) {
+                    sound::chime(LOWEST_NOTE + note(value));
+                }
+            }
         }
         self.dirty = true;
     }
 
     fn flip(&mut self, row: usize) {
-        if row == SECONDS {
+        let on = if row == SECONDS {
             theme::set_seconds(self.seconds.flip());
+            theme::seconds()
         } else {
             theme::set_twelve_hour(self.twelve.flip());
-        }
+            theme::twelve_hour()
+        };
+        sound::strike(if on { 10 } else { 7 }, 0.5);
     }
 
     fn press(&mut self, at: (f32, f32)) {
@@ -160,11 +184,10 @@ impl SettingsApp {
                     self.choose_sky(i);
                 }
             }
-            TEMPO | BOUNCE => {
+            TEMPO | BOUNCE | VOLUME => {
                 let reach = self.track(row).expand(12);
                 if at.0 >= reach.x0 as f32 && at.0 < reach.x1 as f32 {
-                    let slider = if row == TEMPO { &mut self.tempo } else { &mut self.bounce };
-                    slider.hold(true);
+                    self.slider(row).hold(true);
                 }
             }
             _ => self.flip(row),
@@ -172,9 +195,9 @@ impl SettingsApp {
     }
 
     fn follow_pointer(&mut self, px: f32) {
-        for row in [TEMPO, BOUNCE] {
+        for row in SLIDERS {
             let track = self.track(row);
-            let slider = if row == TEMPO { &mut self.tempo } else { &mut self.bounce };
+            let slider = self.slider(row);
             if slider.is_held() {
                 slider.follow(track, px);
                 let value = slider.value();
@@ -186,8 +209,10 @@ impl SettingsApp {
     fn adjust(&mut self, row: usize, by: i32) {
         match row {
             SKY => self.choose_sky((self.sky as i32 + by).rem_euclid(SKIES as i32) as usize),
-            TEMPO => self.slide(TEMPO, self.tempo.value() + by as f32 * STEP),
-            BOUNCE => self.slide(BOUNCE, self.bounce.value() + by as f32 * STEP),
+            TEMPO | BOUNCE | VOLUME => {
+                let value = self.slider(row).value() + by as f32 * STEP;
+                self.slide(row, value);
+            }
             _ => self.flip(row),
         }
     }
@@ -204,7 +229,7 @@ impl SettingsApp {
             self.adjust(self.row, 1);
         }
         if input.wheel != 0 {
-            if let Some(row) = self.row_under(input.cursor).filter(|row| *row == TEMPO || *row == BOUNCE) {
+            if let Some(row) = self.row_under(input.cursor).filter(|row| SLIDERS.contains(row)) {
                 self.adjust(row, input.wheel);
             }
         }
@@ -234,10 +259,10 @@ impl App for SettingsApp {
             self.press(input.cursor);
         }
         if !input.held {
-            self.tempo.hold(false);
-            self.bounce.hold(false);
+            self.sliders.iter_mut().for_each(|slider| slider.hold(false));
         }
         self.follow_pointer(input.cursor.0);
+        self.slider(VOLUME).set(theme::volume());
         let by_keys = self.handle_keys(input);
 
         let hovered = self.row_under(input.cursor).filter(|_| input.hovering);
@@ -255,7 +280,10 @@ impl App for SettingsApp {
             sky.set_target(if near == Some(i) { 1.0 } else { 0.0 });
         }
 
-        self.dirty |= self.tempo.step(dt) | self.bounce.step(dt) | self.seconds.step(dt) | self.twelve.step(dt);
+        self.dirty |= self.seconds.step(dt) | self.twelve.step(dt);
+        for slider in self.sliders.iter_mut() {
+            self.dirty |= slider.step(dt);
+        }
         self.dirty |= self.accent != theme::accent();
         self.accent = theme::accent();
         let springs = [&mut self.glow, &mut self.glow_y, &mut self.sky_ring];
@@ -284,10 +312,9 @@ impl App for SettingsApp {
         }
 
         self.draw_skies(surface);
-        let normal = tempo_to_slider(theme::NORMAL_TEMPO);
-        self.tempo.draw(surface, self.track(TEMPO), Some(normal));
-        self.bounce.draw(surface, self.track(BOUNCE), Some(theme::NORMAL_BOUNCE));
-        for (row, value) in [(TEMPO, slider_to_tempo(self.tempo.value())), (BOUNCE, self.bounce.value())] {
+        for (row, slider) in SLIDERS.into_iter().zip(&self.sliders) {
+            slider.draw(surface, self.track(row), Some(Self::normal(row)));
+            let value = if row == TEMPO { slider_to_tempo(slider.value()) } else { slider.value() };
             let mut number = String::new();
             let _ = write!(number, "{} %", (value * 100.0 + 0.5) as i32);
             let x = self.right() - text::measure(font, &number);

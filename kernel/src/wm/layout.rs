@@ -111,6 +111,7 @@ impl WindowManager {
                 win.before_snap = win.before_snap.or(Some(win.placement()));
                 win.glide_into(area, screen);
             }
+            crate::sound::tock(win.center_x(), 0.16);
         }
     }
 

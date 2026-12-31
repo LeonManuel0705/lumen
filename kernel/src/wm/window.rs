@@ -4,6 +4,7 @@ use crate::anim::{easing, Spring, Tween};
 use crate::apps::{App, AppKind};
 use crate::display::{self, Frame};
 use crate::gfx::{font_data, shapes, text, Canvas, Color, Rect, Surface};
+use crate::sound;
 
 use super::genie::{Flow, Genie};
 use super::glide::Glide;
@@ -162,6 +163,7 @@ impl Window {
             self.doomed = true;
         } else {
             self.closing = Some(Tween::new(CLOSE_SECONDS, 0.0));
+            sound::close(self.center_x());
         }
         crate::serial_println!("[wm] window {} closing", self.id);
     }
@@ -186,6 +188,7 @@ impl Window {
             Some(_) => {}
             None => self.genie = Some(Genie::pour(delay)),
         }
+        sound::pour(self.center_x(), true, delay);
         crate::serial_println!("[wm] window {} minimizing", self.id);
     }
 
@@ -195,6 +198,7 @@ impl Window {
             Some(_) => {}
             None => self.genie = Some(Genie::rise(delay)),
         }
+        sound::pour(self.center_x(), false, delay);
         self.minimized = false;
         self.retreat = None;
         self.moved = true;
@@ -305,6 +309,10 @@ impl Window {
         let max_y = (screen.1 - TITLE_BAR as f32 - 8.0).max(TOP_BAR_FLOOR);
         self.x = x.clamp(-self.width as f32 * 0.6, max_x);
         self.y = y.clamp(TOP_BAR_FLOOR, max_y);
+    }
+
+    pub fn center_x(&self) -> f32 {
+        self.x + self.width as f32 * 0.5
     }
 
     pub fn outline(&self) -> [f32; 4] {

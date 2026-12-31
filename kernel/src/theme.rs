@@ -6,6 +6,7 @@ use crate::sky::Sky;
 pub const AMBER: Color = Color::LUMEN_ACCENT;
 pub const NORMAL_TEMPO: f32 = 1.0;
 pub const NORMAL_BOUNCE: f32 = 0.34;
+pub const NORMAL_VOLUME: f32 = 0.6;
 
 const EASE_SHARE: i32 = 6;
 const TEMPO_EASE: f32 = 0.12;
@@ -56,6 +57,8 @@ static WALL_INK: EasedColor = EasedColor::new(Color::LUMEN_INK);
 static TEMPO: Level = Level::new(NORMAL_TEMPO);
 static TEMPO_GOAL: Level = Level::new(NORMAL_TEMPO);
 static BOUNCE: Level = Level::new(NORMAL_BOUNCE);
+static VOLUME: Level = Level::new(NORMAL_VOLUME);
+static VOLUME_BEFORE_MUTE: Level = Level::new(NORMAL_VOLUME);
 static SECONDS: AtomicBool = AtomicBool::new(true);
 static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
 static SKY: AtomicU8 = AtomicU8::new(AUTOMATIC);
@@ -121,6 +124,25 @@ pub fn bounce() -> f32 {
 
 pub fn set_bounce(v: f32) {
     BOUNCE.set(v);
+}
+
+pub fn volume() -> f32 {
+    VOLUME.get()
+}
+
+pub fn set_volume(v: f32) {
+    VOLUME.set(v);
+    crate::sound::set_volume(v);
+}
+
+pub fn toggle_mute() {
+    let volume = VOLUME.get();
+    if volume > 0.0 {
+        VOLUME_BEFORE_MUTE.set(volume);
+        set_volume(0.0);
+    } else {
+        set_volume(VOLUME_BEFORE_MUTE.get());
+    }
 }
 
 pub fn seconds() -> bool {

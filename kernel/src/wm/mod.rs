@@ -11,6 +11,7 @@ use crate::display::Frame;
 use crate::gfx::{Canvas, Damage};
 use crate::dock::SLOTS;
 use crate::input::KeyBatch;
+use crate::sound;
 use crate::theme;
 
 use snap::{Ghost, Zone};
@@ -138,7 +139,11 @@ impl WindowManager {
 
         let x = x.clamp(8.0, (self.screen.0 - width as f32 - 8.0).max(8.0));
         let y = y.clamp(TOP_BAR_FLOOR, (self.screen.1 - height as f32 - 8.0).max(TOP_BAR_FLOOR));
-        self.windows.push(Window::new(id, kind, (x, y), self.tiles[kind.slot()], delay));
+        let win = Window::new(id, kind, (x, y), self.tiles[kind.slot()], delay);
+        if delay == 0.0 {
+            sound::open(win.center_x());
+        }
+        self.windows.push(win);
         crate::serial_println!("[wm] window {} opened ({}x{})", id, width, height);
     }
 
@@ -342,6 +347,7 @@ impl WindowManager {
             let at = (drag.start.0 - drag.grab.0, drag.start.1 - drag.grab.1);
             win.before_snap = Some(Placement { at, ..win.placement() });
             win.glide_into(zone.area(screen), screen);
+            sound::tock(win.center_x(), 0.22);
             crate::serial_println!("[wm] window {} snapped", win.id);
             return;
         }
@@ -394,6 +400,7 @@ impl WindowManager {
 
         for win in self.windows.iter_mut() {
             let focused = Some(win.id) == focused_id;
+            sound::set_stage(win.center_x(), if focused { 1.0 } else { 0.0 });
             if win.animate(dt, focused, Some(win.id) == dragging_id) {
                 self.poured.push(win.kind);
             }

@@ -3,6 +3,7 @@ import math
 import os
 import random
 import sys
+import tempfile
 import time
 
 from lumen import Lumen, build
@@ -11,11 +12,12 @@ APPS = ["1", "2", "3", "4", "5", "6"]
 ARROWS = ["left", "right", "up", "down"]
 CHORDS = (
     [f"{mods}-{arrow}" for mods in ("alt", "alt-shift", "ctrl-alt", "ctrl-shift") for arrow in ARROWS]
-    + [f"alt-{key}" for key in ("b", "c", "d", "e", "g", "h", "r", "s", "u", "x", "ret")]
+    + [f"alt-{key}" for key in ("b", "c", "d", "e", "g", "h", "r", "s", "t", "u", "x", "ret")]
     + [f"alt-shift-{key}" for key in ("b", "c", "h", "m", "r", "v", "ret")]
     + ["ctrl-w", "ctrl-m", "ctrl-shift-m", "ctrl-alt-m", "ctrl-alt-w", "ctrl-shift-w", "ctrl-l", "tab", "shift-tab", "esc"]
 )
 LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", *ARROWS]
+AUDIBLE = 300
 KEYS = APPS * 3 + LETTERS + CHORDS
 
 
@@ -130,6 +132,24 @@ def crowd(vm):
     vm.key("ctrl-shift-w", rest=0.8)
 
 
+def sound(vm):
+    vm.key("1", rest=0.5)
+    start = vm.recorded()
+    vm.key("spc", rest=1.5)
+    if vm.loudest_since(start) < AUDIBLE:
+        return "the bouncing ball made no sound"
+    vm.key("alt-t", rest=2.5)
+    start = vm.recorded()
+    vm.key("spc", rest=1.0)
+    if vm.loudest_since(start) > 0:
+        return "sound came through although it was muted"
+    start = vm.recorded()
+    vm.key("alt-t", rest=0.8)
+    if vm.loudest_since(start) < AUDIBLE:
+        return "the sound did not come back"
+    vm.key("ctrl-w", rest=0.6)
+
+
 def lock(vm):
     vm.key("1", rest=0.8)
     vm.move(640, 235)
@@ -144,7 +164,7 @@ def lock(vm):
     vm.unlock()
 
 
-TOUR = [windows, throws, clock, ball, genie, colours, sketch, skies, weather, crowd, lock]
+TOUR = [windows, throws, clock, ball, sound, genie, colours, sketch, skies, weather, crowd, lock]
 
 
 EVIDENCE = {
@@ -165,7 +185,9 @@ def tour(vm):
         return "unlock: the desktop did not open its two windows"
     for stage in TOUR:
         seen = len(vm.serial())
-        stage(vm)
+        complaint = stage(vm)
+        if complaint:
+            return f"{stage.__name__}: {complaint}"
         if vm.failures():
             return stage.__name__
         missing = [word for word in EVIDENCE.get(stage, ()) if word not in vm.serial()[seen:]]
@@ -209,7 +231,12 @@ def monkey(vm, seed, seconds):
 
 
 def run(name, play, shots):
-    with Lumen(shots) as vm:
+    with tempfile.TemporaryDirectory(prefix="lumen-", dir="/tmp") as room:
+        return drive(name, play, shots, os.path.join(room, "sound.wav"))
+
+
+def drive(name, play, shots, recording):
+    with Lumen(shots, recording=recording) as vm:
         vm.boot()
         if "self-test runs" not in vm.serial():
             print("note: this image was built without the compositor self-test")

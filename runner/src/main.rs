@@ -69,6 +69,8 @@ fn main() {
         "-nic",
         "none",
     ]);
+    let audio = std::env::var("LUMEN_AUDIO").unwrap_or_else(|_| default_audio().into());
+    qemu.args(["-audiodev", &format!("{audio},id=speaker"), "-device", "AC97,audiodev=speaker"]);
     qemu.args(extra.split_whitespace());
     let status = qemu
         .status()
@@ -78,6 +80,10 @@ fn main() {
         eprintln!("qemu exited with status: {status}");
         std::process::exit(status.code().unwrap_or(1));
     }
+}
+
+fn default_audio() -> &'static str {
+    if cfg!(target_os = "macos") { "coreaudio" } else { "none" }
 }
 
 fn workspace_root() -> PathBuf {

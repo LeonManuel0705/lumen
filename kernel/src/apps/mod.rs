@@ -69,7 +69,7 @@ impl AppKind {
             AppKind::Clock => (300, 130),
             AppKind::Colours => (404, 256),
             AppKind::Sketch => (540, 330),
-            AppKind::Settings => (420, 264),
+            AppKind::Settings => (420, 312),
             AppKind::Weather => (430, 280),
         }
     }
@@ -80,7 +80,7 @@ impl AppKind {
             AppKind::Clock => (240, 110),
             AppKind::Colours => (300, 216),
             AppKind::Sketch => (310, 200),
-            AppKind::Settings => (370, 220),
+            AppKind::Settings => (370, 262),
             AppKind::Weather => (300, 200),
         }
     }

@@ -6,6 +6,7 @@ use crate::gfx::stroke::{self, Dab};
 use crate::gfx::{shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
 use crate::sky::Sky;
+use crate::sound::{self, Bed};
 use crate::{rng, theme};
 
 use super::{App, AppInput};
@@ -37,6 +38,10 @@ const SPOKES: [(f32, f32); 12] = [
 const CLOUDS: [(f32, i32, i32); 5] = [(0.08, 34, 17), (0.3, 56, 13), (0.52, 30, 19), (0.74, 60, 14), (0.93, 38, 16)];
 const STORM_CLOUD: Color = Color::rgb(104, 118, 146);
 const STORM_SKY: (Color, Color) = (Color::rgb(66, 80, 112), Color::rgb(142, 158, 184));
+const RAIN_LEVEL: f32 = 0.24;
+const WIND_LEVEL: f32 = 0.22;
+const DRIP_SHARE: f32 = 0.05;
+const DRIPS: (i32, f32) = (13, 9.0);
 const RAIN: Color = Color::rgba(222, 238, 255, 170);
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -226,6 +231,7 @@ impl WeatherApp {
             points.push((easing::lerp(start, x, t) + (rng::unit() - 0.5) * loose, easing::lerp(48.0, end, t)));
         }
         self.bolt = Some(Bolt { points, age: 0.0 });
+        sound::thunder(1.0);
         self.flash = 1.0;
         self.until_bolt = 1.6 + rng::unit() * 3.4;
     }
@@ -272,6 +278,8 @@ impl WeatherApp {
         }
         self.wind.step(dt);
         self.drift += self.wind.current * dt * 0.05;
+        sound::hum(Bed::Rain, self.rain.current.max(0.0) * RAIN_LEVEL);
+        sound::hum(Bed::Wind, self.wind.current.abs().min(1.6) * WIND_LEVEL);
         self.time += dt;
 
         if self.sky != theme::current_sky() {
@@ -296,6 +304,9 @@ impl WeatherApp {
             let ground = self.ground(drop.x);
             if drop.y * self.height >= ground {
                 self.splash(drop.x * self.width, ground);
+                if rng::unit() < DRIP_SHARE {
+                    sound::drip(DRIPS.0 + (rng::unit() * DRIPS.1) as i32, 0.4 + rng::unit() * 0.6);
+                }
                 let column = Self::column(drop.x);
                 self.depth[column] = (self.depth[column] - 0.5).max(0.0);
                 drop = Mote { y: -0.05 - rng::unit() * 0.4, ..scattered(0.75) };

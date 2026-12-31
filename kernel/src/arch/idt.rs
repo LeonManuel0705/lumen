@@ -81,6 +81,7 @@ extern "x86-interrupt" fn double_fault_handler(stack: InterruptStackFrame, _err:
 extern "x86-interrupt" fn timer_handler(_stack: InterruptStackFrame) {
     TICKS.fetch_add(1, Ordering::Relaxed);
     unsafe { PICS.lock().notify_end_of_interrupt(TIMER_IRQ); }
+    crate::sound::tick();
 }
 
 extern "x86-interrupt" fn keyboard_handler(_stack: InterruptStackFrame) {

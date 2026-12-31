@@ -1,6 +1,7 @@
 use crate::anim::Spring;
 use crate::gfx::{font_data, text, Canvas, Color, Rect, Surface};
 use crate::input::Key;
+use crate::sound;
 use crate::widgets::{self, RollingClock};
 
 use super::{App, AppInput};
@@ -15,6 +16,7 @@ const SHAKE_LIFT: f32 = -200.0;
 const TICK_HOP: f32 = -90.0;
 const DROP_KICK: f32 = 640.0;
 const CAPTION_DROP: i32 = 34;
+const TICK_TOCK: [i32; 2] = [13, 10];
 
 pub struct ClockApp {
     clock: RollingClock,
@@ -28,6 +30,7 @@ pub struct ClockApp {
     caption_hidden: bool,
     beating: bool,
     ticking: bool,
+    ticked: bool,
     width: i32,
     height: i32,
 }
@@ -46,6 +49,7 @@ impl ClockApp {
             caption_hidden: false,
             beating: true,
             ticking: false,
+            ticked: false,
             width: width as i32,
             height: height as i32,
         }
@@ -84,6 +88,7 @@ impl App for ClockApp {
             self.hop.velocity = self.hop.velocity.min(MINUTE_HOP);
         } else if self.ticking && !self.frozen && self.latest != day_seconds {
             self.hop.velocity = self.hop.velocity.min(TICK_HOP);
+            self.ticked = true;
         }
         self.latest = day_seconds;
         if !self.frozen {
@@ -147,6 +152,7 @@ impl App for ClockApp {
         }
         if input.clicked || input.keys.pressed(Key::Space) {
             self.hop.nudge(HOP_KICK);
+            sound::strike(12, 0.6);
         }
         if input.keys.pressed(Key::Char('w')) {
             self.sway.nudge(crate::rng::sign() * SWAY_KICK);
@@ -154,6 +160,9 @@ impl App for ClockApp {
         if input.keys.pressed(Key::Char('q')) {
             self.sway.nudge(crate::rng::sign() * SHAKE_KICK);
             self.hop.nudge(SHAKE_LIFT);
+        }
+        if core::mem::take(&mut self.ticked) {
+            sound::drip(TICK_TOCK[self.latest as usize % TICK_TOCK.len()], 1.0);
         }
         self.sway.step(dt);
         self.hop.step(dt);

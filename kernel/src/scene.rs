@@ -9,6 +9,7 @@ use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
 use crate::input::{Key, KeyBatch, Snapshot};
 use crate::sky::Sky;
+use crate::sound;
 use crate::theme;
 use crate::widgets::{self, RollingClock};
 use crate::wm::{Pointer, WindowManager};
@@ -148,6 +149,9 @@ impl Scene {
         if self.mode == ShellMode::Waking {
             let was_opening = self.dawn.is_opening();
             self.dawn.follow_iris();
+            if self.dawn.is_opening() && !was_opening {
+                sound::wake();
+            }
             self.damage.add(self.dawn.take_damage(cursor));
             if was_opening && !self.dawn.is_opening() {
                 self.finish_waking();
@@ -275,6 +279,7 @@ impl Scene {
             return;
         }
         crate::serial_println!("[shell] locking");
+        sound::lock();
         self.mode = ShellMode::Locking;
         self.lock.restart();
         self.lock_entrance.restart();
@@ -285,6 +290,7 @@ impl Scene {
 
     fn begin_unlock(&mut self) {
         crate::serial_println!("[shell] unlocking");
+        sound::unlock();
         self.mode = ShellMode::Unlocking;
         self.unlock.restart();
         self.clock_entrance.restart();
@@ -350,6 +356,10 @@ impl Scene {
                 Key::Char('m') if event.mods.ctrl => self.windows.minimize_focused(),
                 Key::Char('m') if event.mods.alt && event.mods.shift => self.windows.minimize_others(),
                 Key::Char('d') if event.mods.alt => self.windows.toggle_desktop(),
+                Key::Char('t') if event.mods.alt => {
+                    theme::toggle_mute();
+                    sound::chime(8);
+                }
                 Key::Char('c') if event.mods.alt && event.mods.shift => self.windows.cascade_all(),
                 Key::Char('c') if event.mods.alt => self.windows.center_focused(),
                 Key::Char('x') if event.mods.alt => self.windows.swap_focused(),
@@ -394,6 +404,9 @@ impl Scene {
 
     pub fn update(&mut self, dt: f32, input: &Snapshot) {
         theme::step();
+        if !input.is_idle() {
+            sound::stir();
+        }
         self.follow_clock_settings();
         self.clock_phase += dt;
         if self.clock_phase >= 1.0 {
@@ -445,6 +458,7 @@ impl Scene {
             }
             if let Some((x, y)) = self.dock.take_landing() {
                 self.spawn_ripple_sized(x, y, 10.0, 30.0, 0.42);
+                sound::tock(x, 0.1);
             }
         }
 

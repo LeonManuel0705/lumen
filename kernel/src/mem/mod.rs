@@ -2,11 +2,15 @@ pub mod allocator;
 pub mod frame;
 pub mod heap;
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use bootloader_api::BootInfo;
-use x86_64::structures::paging::OffsetPageTable;
+use x86_64::structures::paging::{OffsetPageTable, Translate};
 use x86_64::VirtAddr;
 
 pub use frame::BootFrameAllocator;
+
+static PHYSICAL_OFFSET: AtomicU64 = AtomicU64::new(0);
 
 pub fn init(boot_info: &BootInfo) -> Result<(), &'static str> {
     let offset = boot_info
@@ -14,6 +18,7 @@ pub fn init(boot_info: &BootInfo) -> Result<(), &'static str> {
         .into_option()
         .ok_or("bootloader did not map physical memory")?;
     let phys_offset = VirtAddr::new(offset);
+    PHYSICAL_OFFSET.store(offset, Ordering::Relaxed);
 
     let mut mapper = unsafe { active_page_table(phys_offset) };
     let mut frames = unsafe { BootFrameAllocator::new(&boot_info.memory_regions) };
@@ -28,6 +33,12 @@ pub fn init(boot_info: &BootInfo) -> Result<(), &'static str> {
     heap::init(&mut mapper, &mut frames)?;
     crate::serial_println!("[mem] {} frames mapped for the heap", frames.handed_out());
     Ok(())
+}
+
+pub fn physical_of(address: u64) -> Option<u64> {
+    let offset = VirtAddr::new(PHYSICAL_OFFSET.load(Ordering::Relaxed));
+    let mapper = unsafe { active_page_table(offset) };
+    mapper.translate_addr(VirtAddr::new(address)).map(|physical| physical.as_u64())
 }
 
 pub fn selftest() {

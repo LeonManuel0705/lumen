@@ -19,6 +19,7 @@ mod rng;
 mod scene;
 mod serial;
 mod sky;
+mod sound;
 mod theme;
 mod widgets;
 mod wm;
@@ -92,6 +93,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
 
     let (width, height) = display::dimensions().unwrap_or((1280, 720));
     let first_sky = sky::Sky::at_hour(day_base / 3600);
+    sound::init(width);
     let mut scene = Scene::new(width, height, first_sky);
     scene.set_clock(day_base);
     scene.set_date(&date_buf[..date_len]);

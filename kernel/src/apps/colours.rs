@@ -4,7 +4,7 @@ use core::fmt::Write;
 use crate::anim::Spring;
 use crate::gfx::{font_data, shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
-use crate::{rng, theme, widgets};
+use crate::{rng, sound, theme, widgets};
 
 use super::{App, AppInput};
 
@@ -21,6 +21,7 @@ const WHEEL_HUE: f32 = 0.16;
 const KEY_STEP: f32 = 0.06;
 const REST: f32 = 0.002;
 
+const LOWEST_SWATCH: i32 = 6;
 const SWATCHES: [Color; 6] = [
     theme::AMBER,
     Color::rgb(255, 132, 108),
@@ -146,6 +147,11 @@ impl ColoursApp {
         )
     }
 
+    fn pick(&mut self, swatch: usize) {
+        self.aim(SWATCHES[swatch]);
+        sound::strike(LOWEST_SWATCH + swatch as i32, 0.7);
+    }
+
     fn aim(&mut self, c: Color) {
         let (h, s, v) = to_hsv(c);
         if s > 0.0 {
@@ -189,7 +195,7 @@ impl ColoursApp {
         }
         if let Some(i) = self.hovered(at) {
             self.swatches[i].nudge(-14.0);
-            self.aim(SWATCHES[i]);
+            self.pick(i);
         }
     }
 
@@ -210,12 +216,13 @@ impl ColoursApp {
         nudge(&mut self.value, up as f32 * KEY_STEP, 1.0);
         nudge(&mut self.hue, input.wheel as f32 * WHEEL_HUE, HUES);
         if pressed(Key::Char('r')) {
+            sound::strike(LOWEST_SWATCH + (rng::unit() * SWATCHES.len() as f32) as i32, 0.7);
             self.aim(from_hsv(rng::unit() * HUES, 0.35 + rng::unit() * 0.45, 0.85 + rng::unit() * 0.15));
         }
         if pressed(Key::Space) {
             let goal = from_hsv(self.hue.target, self.saturation.target, self.value.target);
             let next = SWATCHES.iter().position(|c| near(*c, goal)).map_or(0, |i| (i + 1) % SWATCHES.len());
-            self.aim(SWATCHES[next]);
+            self.pick(next);
         }
     }
 

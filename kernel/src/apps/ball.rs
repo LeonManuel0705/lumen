@@ -1,6 +1,7 @@
 use crate::anim::Spring;
 use crate::gfx::{shapes, Color, Rect, Surface};
 use crate::input::Key;
+use crate::sound;
 
 use super::{App, AppInput};
 
@@ -27,6 +28,10 @@ const MAGNET_PULL: f32 = 14.0;
 const WHEEL_LIFT: f32 = 240.0;
 const JELLY_SQUASH: f32 = 26.0;
 const JELLY_PULSE: f32 = -5.0;
+const LOUDEST_HIT: f32 = 1300.0;
+const BARS: f32 = 11.0;
+const LOWEST_BAR: i32 = 4;
+const WALL_BARS: (i32, i32) = (2, 3);
 
 pub struct BallApp {
     width: f32,
@@ -147,6 +152,15 @@ impl BallApp {
             *tx = tx.clamp(RADIUS, far.0);
             *ty = ty.clamp(RADIUS, far.1);
         }
+    }
+
+    fn strike_floor(&self) {
+        let bar = LOWEST_BAR + (self.x / self.width * BARS) as i32;
+        sound::strike(bar, 0.12 + self.vy.abs() / LOUDEST_HIT);
+    }
+
+    fn strike_wall(&self, bar: i32) {
+        sound::strike(bar, self.vx.abs() / LOUDEST_HIT);
     }
 
     fn damping(&self, base: f32) -> f32 {
@@ -409,12 +423,14 @@ impl App for BallApp {
         } else {
             if self.x - RADIUS < 0.0 {
                 self.x = RADIUS;
+                self.strike_wall(WALL_BARS.0);
                 self.vx = self.vx.abs() * self.damping(WALL_DAMPING);
                 self.squash.nudge(8.0);
                 self.pulse.nudge(-2.0);
             }
             if self.x + RADIUS > self.width {
                 self.x = self.width - RADIUS;
+                self.strike_wall(WALL_BARS.1);
                 self.vx = -self.vx.abs() * self.damping(WALL_DAMPING);
                 self.squash.nudge(8.0);
                 self.pulse.nudge(-2.0);
@@ -422,6 +438,7 @@ impl App for BallApp {
         }
         if self.y + RADIUS > self.height {
             self.y = self.height - RADIUS;
+            self.strike_floor();
             if self.vy.abs() < 60.0 {
                 self.vy = -460.0;
                 self.vx += crate::rng::sign() * 80.0;
@@ -433,6 +450,7 @@ impl App for BallApp {
         }
         if self.y - RADIUS < 0.0 && (!self.open_top || self.inverted) {
             self.y = RADIUS;
+            self.strike_floor();
             if self.inverted && self.vy.abs() < 60.0 {
                 self.vy = 460.0;
                 self.vx += crate::rng::sign() * 80.0;

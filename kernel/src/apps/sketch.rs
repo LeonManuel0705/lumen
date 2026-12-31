@@ -5,6 +5,7 @@ use crate::controls;
 use crate::gfx::stroke::{self, Dab};
 use crate::gfx::{shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
+use crate::sound::{self, Bed};
 use crate::theme;
 
 use super::{App, AppInput};
@@ -25,6 +26,7 @@ const SPACING: f32 = 1.4;
 const FALL_GRAVITY: f32 = 2600.0;
 const UNWIND_SECONDS: f32 = 0.32;
 const SHEET_GRAIN: usize = 256;
+const PEN_LEVEL: f32 = 0.3;
 
 const INKS: [Color; 5] = [
     Color::LUMEN_INK,
@@ -188,6 +190,7 @@ impl SketchApp {
         let speed = self.pen.0.velocity.abs().max(self.pen.1.velocity.abs());
         let wanted = self.size.target * (1.15 - (speed / FAST).min(0.65));
         self.width_now += (wanted - self.width_now) * 0.25;
+        sound::hum(Bed::Pen, (speed / FAST).min(1.0) * PEN_LEVEL);
 
         let now = (self.pen.0.current, self.pen.1.current);
         if (now.0 - self.inked_to.0).abs() + (now.1 - self.inked_to.1).abs() < SPACING {
@@ -245,6 +248,7 @@ impl SketchApp {
         self.settle_unwinding();
         if let Some(stroke) = self.strokes.pop() {
             self.redraw_sheet(stroke.bounds());
+            sound::sweep(7, 12);
             self.unwinding = Some((stroke, 1.0));
         } else if !self.cleared.is_empty() {
             self.falling = None;
@@ -260,6 +264,7 @@ impl SketchApp {
             return;
         }
         self.cleared = core::mem::take(&mut self.strokes);
+        sound::sweep(12, 2);
         let fresh = Surface::new(self.sheet.width(), self.sheet.height());
         let sheet = core::mem::replace(&mut self.sheet, fresh);
         self.falling = Some(Falling { sheet, y: 0.0, speed: -160.0 });

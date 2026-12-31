@@ -6,7 +6,7 @@ the whole compositor runs on bare metal with no standard library underneath it.
 
 Lumen boots on `x86_64`, talks directly to the hardware, and draws its own interface into
 a linear framebuffer. There is no libc, no allocator from a crate registry doing the heavy
-lifting, and no graphics stack. Roughly 10,000 lines of `no_std` Rust sit between the
+lifting, and no graphics stack. Roughly 12,000 lines of `no_std` Rust sit between the
 bootloader handoff and the pixels.
 
 ## Why build this
@@ -78,6 +78,18 @@ latency all become kernel concerns.
 * Mouse packet decoding with button state, relative movement and the scroll wheel, which the
   mouse only admits to after the right knock of sample rates
 
+**Sound**
+
+* A PCI scan that finds the AC97 sound card, and a driver that keeps its ring of buffers topped
+  up from the timer interrupt, so a late frame never makes the speaker stutter
+* A synthesizer in integer arithmetic: plucked glass and wood, rumble, bands of noise for rain,
+  wind and the pen, and a small room of delay lines around them. The card is switched off as
+  soon as the last echo has gone
+* Everything is tuned to one pentatonic scale, so whatever happens at the same time fits
+  together. The floor under the ball is a xylophone: where it lands decides the note, how hard
+  it lands decides how loud. Only the focused window makes a sound, and it falls silent when
+  nobody has touched anything for half a minute
+
 **Apps**
 
 * A small app trait: a title, an update against local pointer and key state, and a draw
@@ -90,7 +102,7 @@ latency all become kernel concerns.
 * Skizze, a sketchpad with a brush that thins out as it speeds up. Strokes are kept as points,
   so an undo runs the last one backwards and clearing the page lets the drawing fall off it
 * Einstellungen, with springy sliders and switches for the sky, the tempo of every animation,
-  how loose the windows hang on their springs, and the clock in the top bar
+  how loose the windows hang on their springs, the volume, and the clock in the top bar
 * Wetter, a toy sky rather than a forecast, since there is no network to ask. Sun, rain, snow
   and storm melt into each other, snow piles up along the hill until the rain or the sun takes
   it away again, and in a storm the lightning strikes where you click
@@ -102,7 +114,9 @@ cargo run
 ```
 
 That builds the kernel for `x86_64-unknown-none`, assembles a bootable BIOS disk image,
-and launches QEMU at 1280x720 with the host clock passed through.
+and launches QEMU at 1280x720 with the host clock and speakers passed through. On macOS QEMU
+prints that it cannot open `ac97.pi` and `ac97.mc`. Those are the two microphone inputs, which
+Lumen never uses.
 
 The screen starts black with a single ember. It warms up as the first sky is painted, then
 opens it like an iris and stays behind as the cursor. What it uncovers is the lock screen. Any
@@ -141,6 +155,7 @@ window comes back from its dock icon.
 | Alt-E | Give every window the content size of the focused one |
 | Alt-S | Scatter every window to a random spot on the desktop |
 | Alt-U | Put every window back where the last arrangement found it |
+| Alt-T | Mute the sound and bring it back |
 | Alt-Enter, double click on a title bar | Stretch the focused window over the desktop above the dock, and back |
 | Alt-R | Give the focused window its opening size back |
 | Alt-Shift-R | Give every window its opening size back |
@@ -213,6 +228,7 @@ window comes back from its dock icon.
 | Variable | Effect |
 |:---|:---|
 | `LUMEN_DISPLAY` | QEMU display backend. Defaults to `default,show-cursor=on`. Set to `none` for headless runs. |
+| `LUMEN_AUDIO` | QEMU audio backend. Defaults to `coreaudio` on macOS and to `none` elsewhere. |
 | `LUMEN_QEMU_ARGS` | Extra QEMU arguments appended after the defaults, split on whitespace. |
 | `LUMEN_VERIFY` | Set at build time to switch on the compositor self-test. |
 | `LUMEN_BUILD_ONLY` | Build the kernel and the disk image, then stop before QEMU. |
@@ -224,7 +240,7 @@ python3 tools/drive/check.py
 ```
 
 That builds Lumen with the compositor self-test, boots it without a display, and walks through
-every app, the window arrangements, the skies and the lock screen. Then it hammers random keys,
+every app, the window arrangements, the skies, the sound and the lock screen. Then it hammers random keys,
 clicks and throws at a second boot. It fails on a panic, a stale pixel or a picture that stands
 still, and prints the seed and the last actions so `--seed` can play the same input again.
 `--shots <folder>` keeps screenshots of the tour.
@@ -234,10 +250,11 @@ still, and prints the seed and the last actions so `--seed` can play the same in
 | Path | Contents |
 |:---|:---|
 | `kernel/` | The kernel itself. `no_std`, target `x86_64-unknown-none`. |
-| `kernel/src/arch/` | GDT, IDT, PIC, PIT, RTC |
+| `kernel/src/arch/` | GDT, IDT, PIC, PIT, RTC, PCI, AC97 |
 | `kernel/src/gfx/` | Framebuffer, surfaces, damage tracking, blur, shapes, dock icons, colour, text, font data |
 | `kernel/src/anim/` | Spring integrator, tween engine, easing curves |
 | `kernel/src/input/` | PS/2, keyboard, mouse |
+| `kernel/src/sound/` | The synthesizer and every sound the desktop makes |
 | `kernel/src/mem/` | Frame allocator, page mapping, heap allocator |
 | `kernel/src/display.rs` | Frame composition, the glass planes and the compositor self-test |
 | `kernel/src/scene.rs` | The shell: lock screen, unlock, cursor, ripples and keyboard shortcuts |

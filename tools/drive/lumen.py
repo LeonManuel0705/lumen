@@ -1,3 +1,4 @@
+import array
 import os
 import shutil
 import socket
@@ -20,8 +21,9 @@ def build(self_test=True):
 
 
 class Lumen:
-    def __init__(self, shots=None, clock="localtime"):
+    def __init__(self, shots=None, clock="localtime", recording=None):
         self.shots = shots
+        self.recording = recording
         self.cursor = None
         self.trail = []
         self.room = tempfile.mkdtemp(prefix="lumen-", dir="/tmp")
@@ -38,6 +40,8 @@ class Lumen:
                 "-rtc", f"base={clock}",
                 "-no-reboot",
                 "-nic", "none",
+                "-audiodev", f"wav,id=speaker,path={recording}" if recording else "none,id=speaker",
+                "-device", "AC97,audiodev=speaker",
                 "-monitor", f"unix:{monitor},server,nowait",
             ],
             stdin=subprocess.DEVNULL,
@@ -149,6 +153,15 @@ class Lumen:
         self.command(f"screendump {path}")
         with open(path, "rb") as picture:
             return picture.read()
+
+    def recorded(self):
+        return os.path.getsize(self.recording) // 4 * 4
+
+    def loudest_since(self, start):
+        with open(self.recording, "rb") as sound:
+            sound.seek(start)
+            data = sound.read()
+        return max(map(abs, array.array("h", data[: len(data) // 2 * 2])), default=0)
 
     def is_running(self):
         return self.qemu.poll() is None

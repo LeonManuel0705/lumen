@@ -1,5 +1,7 @@
+pub mod ac97;
 pub mod gdt;
 pub mod idt;
+pub mod pci;
 pub mod pic;
 pub mod pit;
 pub mod rtc;

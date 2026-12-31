@@ -33,6 +33,12 @@ pub struct Snapshot {
     pub keys: KeyBatch,
 }
 
+impl Snapshot {
+    pub fn is_idle(&self) -> bool {
+        self.mouse_dx == 0 && self.mouse_dy == 0 && self.wheel == 0 && self.buttons == 0 && self.keys.iter().next().is_none()
+    }
+}
+
 pub fn snapshot() -> Snapshot {
     let m = mouse::take_delta();
     Snapshot {
