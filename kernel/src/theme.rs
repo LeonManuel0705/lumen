@@ -59,6 +59,7 @@ static BOUNCE: Level = Level::new(NORMAL_BOUNCE);
 static SECONDS: AtomicBool = AtomicBool::new(true);
 static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
 static SKY: AtomicU8 = AtomicU8::new(AUTOMATIC);
+static CURRENT_SKY: AtomicU8 = AtomicU8::new(0);
 
 const fn pack(c: Color) -> u32 {
     (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
@@ -145,4 +146,13 @@ pub fn chosen_sky() -> Option<Sky> {
 pub fn choose_sky(sky: Option<Sky>) {
     let index = sky.and_then(|sky| Sky::ALL.iter().position(|s| *s == sky));
     SKY.store(index.map_or(AUTOMATIC, |i| i as u8), Relaxed);
+}
+
+pub fn current_sky() -> Sky {
+    Sky::ALL[CURRENT_SKY.load(Relaxed) as usize % Sky::ALL.len()]
+}
+
+pub fn set_current_sky(sky: Sky) {
+    let index = Sky::ALL.iter().position(|s| *s == sky).unwrap_or(0);
+    CURRENT_SKY.store(index as u8, Relaxed);
 }

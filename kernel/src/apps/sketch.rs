@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::anim::Spring;
+use crate::controls;
 use crate::gfx::stroke::{self, Dab};
 use crate::gfx::{shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
@@ -380,12 +381,10 @@ impl App for SketchApp {
 impl SketchApp {
     fn draw_tray(&self, surface: &mut Surface) {
         let tray = self.tray();
-        let (w, h) = (tray.x1 - tray.x0, tray.y1 - tray.y0);
         if !tray.expand(6).intersects(&surface.clip()) {
             return;
         }
-        shapes::fill_rounded_rect(surface, tray.x0, tray.y0, w, h, h / 2, Color::rgba(232, 242, 252, 235));
-        shapes::stroke_rounded_rect(surface, tray.x0, tray.y0, w, h, h / 2, Color::WHITE);
+        controls::draw_tray(surface, tray);
         for (i, button) in self.buttons.iter().enumerate() {
             let (x, y) = self.button_at(i);
             let swell = 1.0 + 0.24 * button.current.clamp(-0.8, 1.5);

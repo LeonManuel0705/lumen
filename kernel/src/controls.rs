@@ -3,6 +3,7 @@ use crate::gfx::{shapes, Canvas, Color, Rect};
 use crate::theme;
 
 const TRACK: Color = Color::rgba(20, 50, 90, 46);
+const TRAY: Color = Color::rgba(232, 242, 252, 235);
 const KNOB_SHADOW: Color = Color::rgba(20, 50, 90, 70);
 const TRACK_HEIGHT: i32 = 8;
 const KNOB: f32 = 10.0;
@@ -105,6 +106,12 @@ impl Switch {
         let at = x + SWITCH_HEIGHT / 2 + (slide.clamp(-0.1, 1.1) * reach + 0.5) as i32;
         draw_knob(canvas, at, cy, KNOB + 1.0);
     }
+}
+
+pub fn draw_tray<C: Canvas>(canvas: &mut C, tray: Rect) {
+    let (w, h) = (tray.x1 - tray.x0, tray.y1 - tray.y0);
+    shapes::fill_rounded_rect(canvas, tray.x0, tray.y0, w, h, h / 2, TRAY);
+    shapes::stroke_rounded_rect(canvas, tray.x0, tray.y0, w, h, h / 2, Color::WHITE);
 }
 
 fn draw_knob<C: Canvas>(canvas: &mut C, x: i32, y: i32, r: f32) {

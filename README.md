@@ -6,7 +6,7 @@ the whole compositor runs on bare metal with no standard library underneath it.
 
 Lumen boots on `x86_64`, talks directly to the hardware, and draws its own interface into
 a linear framebuffer. There is no libc, no allocator from a crate registry doing the heavy
-lifting, and no graphics stack. Roughly 6,700 lines of `no_std` Rust sit between the
+lifting, and no graphics stack. Roughly 10,000 lines of `no_std` Rust sit between the
 bootloader handoff and the pixels.
 
 ## Why build this
@@ -54,8 +54,7 @@ latency all become kernel concerns.
 * A dock with six icons drawn from the same primitives, each authored in a fixed design
   cell so a tile can be 52 or 80 pixels without redrawing the artwork. The row swells
   under the cursor, a launch throws the icon into a ballistic bounce whose landing drives
-  the squash, a pill under an icon exists only while its window does, and the slots whose
-  apps are not built yet say so before the click and shake their head after it
+  the squash, and a pill under an icon exists only while its window does
 
 **Sky**
 
@@ -90,6 +89,9 @@ latency all become kernel concerns.
   so an undo runs the last one backwards and clearing the page lets the drawing fall off it
 * Einstellungen, with springy sliders and switches for the sky, the tempo of every animation,
   how loose the windows hang on their springs, and the clock in the top bar
+* Wetter, a toy sky rather than a forecast, since there is no network to ask. Sun, rain, snow
+  and storm melt into each other, snow piles up along the hill until the rain or the sun takes
+  it away again, and in a storm the lightning strikes where you click
 
 ## Run it
 
@@ -169,6 +171,9 @@ window comes back from its dock icon.
 | Up, Down in Einstellungen | Walk the rows |
 | Left, Right, Space in Einstellungen | Change the sky, move a slider, flip a switch |
 | Wheel in Einstellungen | Move the slider under the cursor |
+| Space in Wetter | Bring the next weather |
+| Wheel, Left, Right in Wetter | Turn the wind |
+| Click in Wetter | Send a gust, and in a storm a bolt of lightning |
 | Click in Ball | Throw the ball away from the cursor |
 | Wheel in Ball | Juggle the ball up and down |
 | Space, Up | Make the ball jump |
@@ -221,7 +226,7 @@ window comes back from its dock icon.
 | `kernel/src/scene.rs` | The shell: lock screen, unlock, cursor, ripples and keyboard shortcuts |
 | `kernel/src/sky.rs` | The four skies and which hour gets which |
 | `kernel/src/theme.rs` | Settings shared by the whole desktop: accent, tempo, springiness, clock |
-| `kernel/src/controls.rs` | Slider and switch |
+| `kernel/src/controls.rs` | Slider, switch and button tray |
 | `kernel/src/dock.rs` | The dock: magnification, launch physics and tooltips |
 | `kernel/src/widgets.rs` | The rolling clock and embossed text shared by the lock screen, top bar and Uhr |
 | `kernel/src/wm/` | Window compositor |
@@ -246,14 +251,14 @@ frosted top bar and dock. Keyboard and mouse are decoded from the PS/2 controlle
 Frames are driven by a 60 Hz timer, and the numbers below are frames per second alongside
 the share of each frame actually spent working, at 1280x720 under emulation:
 
-| Scene | Before damage tracking | After |
+| Scene | Before damage tracking | Now |
 |:---|:---|:---|
-| Lock screen | 60 fps, 37% busy | 60 fps, 21% busy |
-| Desktop, ball bouncing in a window | 30 fps, 70% busy | 60 fps, 32% busy |
-| Desktop, no windows open | full redraw every frame | 60 fps, 10% busy |
+| Lock screen | 60 fps, 37% busy | 60 fps, 12% busy |
+| Desktop, ball bouncing in a window | 30 fps, 70% busy | 60 fps, 22% busy |
+| Desktop, no windows open | full redraw every frame | 60 fps, 8% busy |
 
-That middle row is the one that matters: 23 ms of work per frame down to 5 ms, which
-is 4.4 times less, while drawing twice as many frames.
+That middle row is the one that matters: 23 ms of work per frame down to under 4 ms, which
+is about six times less, while drawing twice as many frames.
 
 A missed damage region is invisible until somebody happens to look at the right pixel at
 the right moment, so the kernel can check its own work: built with `LUMEN_VERIFY=1` it

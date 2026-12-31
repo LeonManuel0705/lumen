@@ -3,6 +3,7 @@ pub mod clock;
 pub mod colours;
 pub mod settings;
 pub mod sketch;
+pub mod weather;
 
 use alloc::boxed::Box;
 
@@ -16,6 +17,7 @@ pub enum AppKind {
     Colours,
     Sketch,
     Settings,
+    Weather,
 }
 
 pub struct AppInput<'a> {
@@ -57,6 +59,7 @@ impl AppKind {
             AppKind::Colours => 2,
             AppKind::Sketch => 3,
             AppKind::Settings => 4,
+            AppKind::Weather => 5,
         }
     }
 
@@ -67,6 +70,7 @@ impl AppKind {
             AppKind::Colours => (404, 256),
             AppKind::Sketch => (540, 330),
             AppKind::Settings => (420, 264),
+            AppKind::Weather => (430, 280),
         }
     }
 
@@ -77,6 +81,7 @@ impl AppKind {
             AppKind::Colours => (300, 216),
             AppKind::Sketch => (310, 200),
             AppKind::Settings => (370, 220),
+            AppKind::Weather => (300, 200),
         }
     }
 
@@ -87,6 +92,7 @@ impl AppKind {
             AppKind::Colours => Box::new(colours::ColoursApp::new(width, height)),
             AppKind::Sketch => Box::new(sketch::SketchApp::new(width, height)),
             AppKind::Settings => Box::new(settings::SettingsApp::new(width, height)),
+            AppKind::Weather => Box::new(weather::WeatherApp::new(width, height)),
         }
     }
 }

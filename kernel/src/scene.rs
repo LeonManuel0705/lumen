@@ -74,6 +74,7 @@ impl Scene {
         let mid_x = w * 0.5;
         let mid_y = h * 0.5;
         let dock = Dock::new(width as i32, height as i32);
+        theme::set_current_sky(sky);
         Self {
             width: w,
             height: h,
@@ -123,6 +124,7 @@ impl Scene {
         let wanted = theme::chosen_sky().unwrap_or(Sky::at_hour(self.hour));
         if wanted != self.sky && !display::is_baking() {
             self.sky = wanted;
+            theme::set_current_sky(wanted);
             theme::set_wall_ink(wanted.palette().ink, false);
             display::begin_baking(wanted);
         }
@@ -259,25 +261,20 @@ impl Scene {
 
     fn dock_state(&self) -> [u8; DOCK_SLOTS] {
         let focused = self.windows.focused_kind();
-        let mut state = [0u8; DOCK_SLOTS];
-        for (slot, entry) in state.iter_mut().enumerate() {
-            if let Some(kind) = Dock::app_in_slot(slot) {
-                *entry = if Some(kind) == focused {
-                    2
-                } else if self.windows.is_open(kind) {
-                    1
-                } else {
-                    0
-                };
+        core::array::from_fn(|slot| {
+            let kind = Dock::app(slot);
+            if Some(kind) == focused {
+                2
+            } else {
+                self.windows.is_open(kind) as u8
             }
-        }
-        state
+        })
     }
 
     fn apply_dock(&mut self, action: DockAction) -> bool {
         match action {
             DockAction::None => false,
-            DockAction::Consumed | DockAction::Denied => true,
+            DockAction::Consumed => true,
             DockAction::Launch(kind) => {
                 self.windows.open(kind, self.width * 0.32, self.height * 0.3, 0.0);
                 true

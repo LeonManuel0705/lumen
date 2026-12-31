@@ -22,20 +22,18 @@ const R_FIELD: f32 = 150.0;
 const GROWTH: f32 = 0.54;
 const SPREAD_K: f32 = 20.8;
 const LIFT: f32 = 6.0;
-const SHAKE_DUR: f32 = 0.44;
-const SHAKE_AMP: f32 = 9.0;
 const GRAVITY: f32 = 2600.0;
 const TIP_DWELL: f32 = 0.26;
 const TILE_INSET: f32 = 9.0;
 const SWALLOW_KICK: f32 = 15.0;
 
-const APPS: [Option<AppKind>; SLOTS] = [
-    Some(AppKind::Ball),
-    Some(AppKind::Clock),
-    Some(AppKind::Colours),
-    Some(AppKind::Sketch),
-    Some(AppKind::Settings),
-    None,
+const APPS: [AppKind; SLOTS] = [
+    AppKind::Ball,
+    AppKind::Clock,
+    AppKind::Colours,
+    AppKind::Sketch,
+    AppKind::Settings,
+    AppKind::Weather,
 ];
 
 const LABELS: [&str; SLOTS] = [
@@ -44,7 +42,7 @@ const LABELS: [&str; SLOTS] = [
     "Farben",
     "Skizze",
     "Einstellungen",
-    "Wetter · bald",
+    "Wetter",
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -52,7 +50,6 @@ pub enum DockAction {
     None,
     Consumed,
     Launch(AppKind),
-    Denied,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Default)]
@@ -68,8 +65,6 @@ struct SlotVisual {
     shadow_rx: i32,
     shadow_ry: i32,
     shadow_a: u8,
-    ring_a: u8,
-    dim: u8,
     ind_y: i32,
     ind_x: i32,
     ind_w: i32,
@@ -113,7 +108,6 @@ struct Slot {
     bouncing: bool,
     run_delay: f32,
     press_hold: f32,
-    shake_t: f32,
     entrance: Tween,
     vis: SlotVisual,
     drawn: SlotVisual,
@@ -135,31 +129,10 @@ impl Slot {
             bouncing: false,
             run_delay: 0.0,
             press_hold: 0.0,
-            shake_t: SHAKE_DUR,
             entrance: Tween::new(0.50, 0.16 + 0.055 * index as f32),
             vis: SlotVisual::default(),
             drawn: SlotVisual::default(),
         }
-    }
-
-    fn shake_env(&self) -> f32 {
-        if self.shake_t >= SHAKE_DUR {
-            return 0.0;
-        }
-        let u = self.shake_t / SHAKE_DUR;
-        (1.0 - u) * (1.0 - u)
-    }
-
-    fn shake_offset(&self) -> f32 {
-        if self.shake_t >= SHAKE_DUR {
-            return 0.0;
-        }
-        let u = self.shake_t / SHAKE_DUR;
-        let p = u * 3.5;
-        let f = p - (p as i32) as f32;
-        let tri = if f < 0.5 { 4.0 * f - 1.0 } else { 3.0 - 4.0 * f };
-        let wave = tri * (1.5 - 0.5 * tri * tri);
-        SHAKE_AMP * self.shake_env() * wave
     }
 }
 
@@ -208,8 +181,8 @@ impl Dock {
         }
     }
 
-    pub fn app_in_slot(slot: usize) -> Option<AppKind> {
-        APPS.get(slot).copied().flatten()
+    pub fn app(slot: usize) -> AppKind {
+        APPS[slot]
     }
 
     fn home_cx(&self, slot: usize) -> f32 {
@@ -278,21 +251,12 @@ impl Dock {
         s.bounce_y = 0.0;
         s.bouncing = true;
         s.squash.nudge(-9.0);
-        match Self::app_in_slot(slot) {
-            Some(kind) => {
-                s.bounce_v0 = if running { 200.0 } else { 360.0 };
-                s.bounce_hops = if running { 0 } else { 1 };
-                if !running {
-                    s.run_delay = 0.22;
-                }
-                DockAction::Launch(kind)
-            }
-            None => {
-                s.bouncing = false;
-                s.shake_t = 0.0;
-                DockAction::Denied
-            }
+        s.bounce_v0 = if running { 200.0 } else { 360.0 };
+        s.bounce_hops = if running { 0 } else { 1 };
+        if !running {
+            s.run_delay = 0.22;
         }
+        DockAction::Launch(APPS[slot])
     }
 
     pub fn activate_from_keyboard(&mut self, slot: usize) -> DockAction {
@@ -397,9 +361,6 @@ impl Dock {
             slot.entrance.step(dt);
             slot.press_hold = (slot.press_hold - dt).max(0.0);
             slot.run_delay = (slot.run_delay - dt).max(0.0);
-            if slot.shake_t < SHAKE_DUR {
-                slot.shake_t = (slot.shake_t + dt).min(SHAKE_DUR);
-            }
 
             if slot.bouncing {
                 if slot.bounce_delay > 0.0 {
@@ -486,9 +447,8 @@ impl Dock {
             }
             let pop = easing::ease_out_back(te);
             let m = s.mag.current.clamp(0.0, 1.2);
-            let env = s.shake_env();
             let press = s.press.current.clamp(0.0, 1.0);
-            let mult = (1.0 - 0.13 * press) * (1.0 - 0.05 * env);
+            let mult = 1.0 - 0.13 * press;
             let base = ICON * (1.0 + GROWTH * m) * (0.55 + 0.45 * pop) * mult;
             let sq = s.squash.current.clamp(-0.45, 1.0);
             let size_x = base * (1.0 + 0.26 * sq);
@@ -496,7 +456,7 @@ impl Dock {
 
             let u = ((cursor.0 - home) / R_FIELD).clamp(-1.0, 1.0);
             let dx = -u * (1.0 - u * u) * SPREAD_K * m;
-            let cx = home + dx + s.shake_offset();
+            let cx = home + dx;
             let bottom = baseline - LIFT * m + (1.0 - pop) * 14.0 + 3.0 * press - s.bounce_y + panel_lift as f32;
 
             let lift = LIFT * m + s.bounce_y;
@@ -517,8 +477,6 @@ impl Dock {
                 shadow_rx: qi((size_x * 0.42 - lift * 0.50).max(4.0)),
                 shadow_ry: qi((4.0 - lift * 0.15).max(1.5)),
                 shadow_a: mul255(qu((70.0 - lift * 2.2).max(12.0)), alpha),
-                ring_a: qu(170.0 * env),
-                dim: qu(70.0 * env),
                 ind_y,
                 ind_x: qi(cx - ind_w * 0.5),
                 ind_w: qi(ind_w),
@@ -622,13 +580,9 @@ impl Dock {
             if v.shadow_a > 0 {
                 shapes::fill_ellipse(frame, cx, v.floor_y, v.shadow_rx, v.shadow_ry, Color::rgba(20, 50, 90, v.shadow_a));
             }
-            icons::draw_slot(frame, i, v.x, v.y, v.w, v.h, mul255(v.alpha, 255 - v.dim), v.emblem);
+            icons::draw_slot(frame, i, v.x, v.y, v.w, v.h, v.alpha, v.emblem);
             if v.ind_a > 0 {
                 shapes::fill_rounded_rect(frame, v.ind_x, v.ind_y, v.ind_w, IND_H, 2, icons::PLATES[i].indicator.with_alpha(v.ind_a));
-            }
-            if v.ring_a > 0 {
-                let r = (v.w.min(v.h) * 31 + 50) / 100;
-                shapes::stroke_rounded_rect(frame, v.x - 3, v.y - 3, v.w + 6, v.h + 6, r + 3, Color::rgba(255, 110, 120, v.ring_a));
             }
         }
 

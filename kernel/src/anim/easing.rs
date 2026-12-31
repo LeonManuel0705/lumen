@@ -23,3 +23,14 @@ pub fn ease_out_back(t: f32) -> f32 {
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
+
+pub fn fraction(t: f32) -> f32 {
+    let part = t - t as i32 as f32;
+    if part < 0.0 { part + 1.0 } else { part }
+}
+
+pub fn wave(t: f32) -> f32 {
+    let part = fraction(t);
+    let zigzag = if part < 0.5 { 4.0 * part - 1.0 } else { 3.0 - 4.0 * part };
+    zigzag * (1.5 - 0.5 * zigzag * zigzag)
+}
