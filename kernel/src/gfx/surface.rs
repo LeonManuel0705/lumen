@@ -186,6 +186,20 @@ impl Surface {
         &mut self.pixels[y * self.width..(y + 1) * self.width]
     }
 
+    pub fn soak(&mut self, x: usize, y: usize, c: Color) {
+        if !self.clip.contains(x, y) {
+            return;
+        }
+        let under = self.at(x, y);
+        if (under.r, under.g, under.b) == (c.r, c.g, c.b) {
+            if c.a > under.a {
+                self.put_pixel(x, y, c);
+            }
+        } else {
+            self.blend_pixel(x, y, c);
+        }
+    }
+
     pub fn blit_rows<C: Canvas>(&self, dst: &mut C, y0: i32, y1: i32, span: impl Fn(i32) -> (f32, f32, f32)) {
         let (cx0, cy0, cx1, cy1) = dst.bounds();
         let mut row = [Color::TRANSPARENT; SCRATCH_ROW];

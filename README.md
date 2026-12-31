@@ -79,6 +79,8 @@ latency all become kernel concerns.
 * Uhr, the rolling clock with seconds, which the S key hides and shows again
 * Farben, a colour picker whose handles fly to a swatch on springs. Whatever it shows becomes
   the accent of the whole desktop: the cursor, the ripples and the ball take it on live
+* Skizze, a sketchpad with a brush that thins out as it speeds up. Strokes are kept as points,
+  so an undo runs the last one backwards and clearing the page lets the drawing fall off it
 
 ## Run it
 
@@ -150,6 +152,11 @@ window comes back from its dock icon.
 | Arrows in Farben | Step saturation and brightness |
 | Space in Farben | Fly to the next swatch |
 | R in Farben | Fly to a random colour |
+| Drag in Skizze | Draw |
+| Wheel, Up, Down in Skizze | Change the brush size |
+| Left, Right in Skizze | Change the ink; the last dot is the accent from Farben |
+| Z, Backspace in Skizze | Unwind the last stroke, or bring a cleared page back |
+| C in Skizze | Let the drawing fall off the page |
 | Click in Ball | Throw the ball away from the cursor |
 | Wheel in Ball | Juggle the ball up and down |
 | Space, Up | Make the ball jump |

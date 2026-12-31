@@ -33,7 +33,7 @@ const APPS: [Option<AppKind>; SLOTS] = [
     Some(AppKind::Ball),
     Some(AppKind::Clock),
     Some(AppKind::Colours),
-    None,
+    Some(AppKind::Sketch),
     None,
     None,
 ];
@@ -42,7 +42,7 @@ const LABELS: [&str; SLOTS] = [
     "Ball",
     "Uhr",
     "Farben",
-    "Skizze · bald",
+    "Skizze",
     "Einstellungen · bald",
     "Wetter · bald",
 ];

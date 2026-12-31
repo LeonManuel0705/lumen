@@ -7,6 +7,7 @@ pub mod framebuffer;
 pub mod icons;
 pub mod rect;
 pub mod shapes;
+pub mod stroke;
 pub mod surface;
 pub mod text;
 
