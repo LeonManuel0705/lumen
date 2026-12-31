@@ -45,16 +45,6 @@ fn decode_date((d, m, y, status_b): (u8, u8, u8, u8)) -> Date {
     }
 }
 
-pub fn read_at_edge() -> Time {
-    let start = reg(0x00);
-    for _ in 0..2_000_000 {
-        if reg(0x00) != start {
-            break;
-        }
-    }
-    read()
-}
-
 pub fn read() -> Time {
     let mut prev = read_raw();
     for _ in 0..16 {

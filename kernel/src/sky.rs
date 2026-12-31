@@ -3,6 +3,8 @@ use crate::gfx::{shapes, Canvas, Color, Framebuffer};
 const FLOOR_FROM_BOTTOM: i32 = 110;
 const STARS: u32 = 130;
 const MOON_RADIUS: i32 = 44;
+const SUN_REACH: i32 = 125;
+const HALO_REACH: i32 = 16;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum Sky {
@@ -112,16 +114,17 @@ impl Sky {
         }
 
         let (sun_x, sun_y) = (w * look.sun.0 / 100, h * look.sun.1 / 100);
-        shapes::radial_glow(fb, sun_x, sun_y, look.halo, look.glow, 0);
+        shapes::soft_glow(fb, sun_x, sun_y, look.halo * HALO_REACH / 10, look.glow);
         if self == Sky::Night {
             moon(fb, sun_x, sun_y, look.core);
         } else {
-            shapes::radial_glow(fb, sun_x, sun_y, 95, look.core, 0);
+            shapes::soft_glow(fb, sun_x, sun_y, SUN_REACH, look.core);
+            shapes::soft_glow(fb, sun_x, sun_y, SUN_REACH / 2, look.core);
         }
 
         let clouds = [
             (w / 8, h * 3 / 16, 18),
-            (w * 4 / 7, h * 5 / 16, 14),
+            (w * 21 / 32, h * 9 / 32, 14),
             (w * 2 / 5, h / 7, 20),
             (w * 11 / 12, h * 8 / 15, 12),
             (w / 14, h * 5 / 8, 16),
@@ -158,7 +161,7 @@ fn stars(fb: &mut Framebuffer, w: i32, h: i32) {
 }
 
 fn moon(fb: &mut Framebuffer, x: i32, y: i32, light: Color) {
-    shapes::radial_glow(fb, x, y, MOON_RADIUS * 2, light.with_alpha(110), 0);
+    shapes::soft_glow(fb, x, y, MOON_RADIUS * 3, light.with_alpha(130));
     shapes::fill_circle(fb, x, y, MOON_RADIUS, light);
     for (dx, dy, r) in [(-14, -10, 9), (12, 6, 12), (-6, 18, 6), (16, -18, 5)] {
         shapes::fill_circle(fb, x + dx, y + dy, r, Color::rgba(176, 190, 228, 120));

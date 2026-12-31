@@ -1,5 +1,9 @@
+use core::sync::atomic::Ordering;
+
 use crate::anim::{easing, Spring, Tween};
 use crate::apps::AppKind;
+use crate::arch::idt::TICKS;
+use crate::dawn::Dawn;
 use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
@@ -11,6 +15,7 @@ use crate::wm::{Pointer, WindowManager};
 
 #[derive(PartialEq, Copy, Clone)]
 enum ShellMode {
+    Waking,
     Locked,
     Unlocking,
     Desktop,
@@ -21,6 +26,7 @@ const MAX_RIPPLES: usize = 8;
 const LOCK_KEY: Key = Key::Char('l');
 const LOCK_SECONDS: f32 = 0.45;
 const TOP_BAR_LIFT: f32 = 22.0;
+const HINT_FROM_BOTTOM: f32 = 138.0;
 const RIPPLE_LIFETIME: f32 = 0.95;
 
 #[derive(Copy, Clone)]
@@ -51,6 +57,8 @@ pub struct Scene {
     ripples: [Ripple; MAX_RIPPLES],
     next_ripple: usize,
     mode: ShellMode,
+    dawn: Dawn,
+    eager: bool,
     top_clock: RollingClock,
     big_clock: RollingClock,
     clock_entrance: Tween,
@@ -77,6 +85,8 @@ impl Scene {
         let mid_y = h * 0.5;
         let dock = Dock::new(width as i32, height as i32);
         theme::set_current_sky(sky);
+        theme::set_wall_ink(sky.palette().ink, true);
+        display::begin_baking(sky);
         Self {
             width: w,
             height: h,
@@ -89,7 +99,9 @@ impl Scene {
             cursor_y: Spring::new(mid_y, 8000.0, 200.0),
             ripples: [Ripple::NONE; MAX_RIPPLES],
             next_ripple: 0,
-            mode: ShellMode::Locked,
+            mode: ShellMode::Waking,
+            dawn: Dawn::new(),
+            eager: false,
             top_clock: RollingClock::new(&font_data::FONT_CLOCK, true),
             big_clock: RollingClock::new(&font_data::FONT_BIG, false),
             clock_entrance: Tween::new(0.7, 0.35),
@@ -110,23 +122,36 @@ impl Scene {
     }
 
     pub fn finish_frame(&mut self) -> Damage {
-        if self.mode != ShellMode::Locked {
+        if self.shows_desktop() {
             self.windows.render_surfaces();
         }
-        self.collect_damage();
         self.follow_sky();
+        self.collect_damage();
         let out = self.damage;
         self.damage.clear();
         out
     }
 
     pub fn stale_ink(&self) -> Option<(&'static str, usize, usize)> {
-        if self.mode == ShellMode::Locked { None } else { self.windows.stale_ink() }
+        if self.shows_desktop() { self.windows.stale_ink() } else { None }
+    }
+
+    fn shows_desktop(&self) -> bool {
+        !matches!(self.mode, ShellMode::Waking | ShellMode::Locked)
     }
 
     fn follow_sky(&mut self) {
-        if let Some(band) = display::keep_baking() {
+        let cursor = self.cursor_at();
+        if let Some(band) = display::keep_baking(cursor) {
             self.damage.add(band);
+        }
+        if self.mode == ShellMode::Waking {
+            let was_opening = self.dawn.is_opening();
+            self.dawn.follow_iris();
+            self.damage.add(self.dawn.take_damage(cursor));
+            if was_opening && !self.dawn.is_opening() {
+                self.finish_waking();
+            }
         }
         let wanted = theme::chosen_sky().unwrap_or(Sky::at_hour(self.hour));
         if wanted != self.sky && !display::is_baking() {
@@ -157,6 +182,10 @@ impl Scene {
         self.damage.mark_all();
     }
 
+    fn cursor_at(&self) -> (i32, i32) {
+        (self.cursor_x.current as i32, self.cursor_y.current as i32)
+    }
+
     fn cursor_tint(&self) -> Color {
         self.dock.hover_tint().unwrap_or(theme::accent())
     }
@@ -178,7 +207,7 @@ impl Scene {
     fn lock_baselines(&self) -> (i32, i32) {
         let rise = ((1.0 - easing::ease_out_back(self.lock_entrance.t())) * 24.0) as i32;
         let slide = (easing::ease_in_quad(self.lock_slide()) * self.height * 0.45) as i32;
-        ((self.height * 0.382) as i32 + rise - slide, (self.height - 110.0) as i32 - slide / 3)
+        ((self.height * 0.382) as i32 + rise - slide, (self.height - HINT_FROM_BOTTOM) as i32 - slide / 3)
     }
 
     fn damage_lock(&mut self, moving: bool) {
@@ -230,6 +259,15 @@ impl Scene {
         }
         self.date_buf[..n].copy_from_slice(&bytes[..n]);
         self.date_len = n;
+    }
+
+    fn finish_waking(&mut self) {
+        crate::serial_println!("[shell] awake after {} ticks", TICKS.load(Ordering::Relaxed));
+        self.mode = ShellMode::Locked;
+        self.damage.mark_all();
+        if self.eager {
+            self.begin_unlock();
+        }
     }
 
     fn begin_lock(&mut self) {
@@ -374,7 +412,10 @@ impl Scene {
         let held = input.buttons & 0x01 != 0;
         let cursor = (self.cursor_x.current, self.cursor_y.current);
 
-        if self.mode == ShellMode::Locked {
+        if self.mode == ShellMode::Waking {
+            self.dawn.update(dt);
+            self.eager |= click || input.keys.iter().any(|e| e.pressed);
+        } else if self.mode == ShellMode::Locked {
             if click {
                 self.spawn_ripple(cursor.0, cursor.1);
             }
@@ -412,7 +453,12 @@ impl Scene {
         }
 
         self.clock_entrance.step(dt);
-        if self.mode == ShellMode::Locked || self.mode == ShellMode::Locking {
+        let lock_is_arriving = match self.mode {
+            ShellMode::Waking => self.dawn.has_room(),
+            ShellMode::Locked | ShellMode::Locking => true,
+            _ => false,
+        };
+        if lock_is_arriving {
             self.lock_entrance.step(dt);
         }
         if self.mode == ShellMode::Locking {
@@ -441,7 +487,7 @@ impl Scene {
     }
 
     fn collect_damage(&mut self) {
-        let now = (self.cursor_x.current as i32, self.cursor_y.current as i32);
+        let now = self.cursor_at();
         let tint = self.cursor_tint();
         if now != self.last_cursor || tint != self.last_tint {
             self.damage.add(Self::cursor_rect_at(self.last_cursor));
@@ -464,6 +510,8 @@ impl Scene {
         }
 
         match self.mode {
+            ShellMode::Waking if self.dawn.has_room() => self.damage_lock(true),
+            ShellMode::Waking => {}
             ShellMode::Locked => self.damage_lock(false),
             ShellMode::Desktop => self.damage_desktop(),
             ShellMode::Unlocking | ShellMode::Locking => {
@@ -492,7 +540,7 @@ impl Scene {
 
     fn chrome_t(&self) -> f32 {
         match self.mode {
-            ShellMode::Locked => 0.0,
+            ShellMode::Waking | ShellMode::Locked => 0.0,
             ShellMode::Unlocking => easing::ease_out_quad(self.unlock.t()),
             ShellMode::Desktop => 1.0,
             ShellMode::Locking => 1.0 - easing::ease_in_out_cubic(self.lock.t()),
@@ -552,21 +600,22 @@ impl Scene {
             }
         }
 
-        let hint_alpha = master * (110.0 + 70.0 * pulse);
+        let hint_alpha = master * (150.0 + 80.0 * pulse);
         widgets::text_tinted(fb, &font_data::FONT_UI, "Leertaste oder Klick zum Entsperren", cx, hint_y, ink.with_alpha(hint_alpha as u8));
     }
 
     pub fn draw(&self, fb: &mut Frame) {
-        if self.mode != ShellMode::Locked {
+        let desktop = self.shows_desktop();
+        if desktop {
             self.windows.draw(fb);
         }
         self.draw_chrome(fb);
         self.dock.draw_panel(fb);
-        if self.mode != ShellMode::Locked {
+        if desktop {
             self.windows.draw_pouring(fb, self.dock.panel_top());
         }
         self.dock.draw_icons(fb);
-        if self.mode != ShellMode::Locked {
+        if desktop {
             self.draw_top_clock(fb);
         }
 
@@ -590,13 +639,21 @@ impl Scene {
             self.draw_lock(fb);
         }
 
-        let cx = self.cursor_x.current as i32;
-        let cy = self.cursor_y.current as i32;
+        let (cx, cy) = self.cursor_at();
+        let mut size = 1.0;
+        if self.mode == ShellMode::Waking {
+            self.dawn.draw(fb, (cx, cy));
+            size = self.dawn.spark_size();
+        }
         let tint = self.cursor_tint();
-        shapes::fill_circle(fb, cx, cy, 22, tint.with_alpha(35));
-        shapes::fill_circle(fb, cx, cy, 14, tint.with_alpha(110));
-        shapes::fill_circle(fb, cx, cy, 7,  Color::WHITE.with_alpha(220));
-        shapes::fill_circle(fb, cx, cy, 3,  Color::WHITE);
+        for (radius, color) in [
+            (22.0, tint.with_alpha(35)),
+            (14.0, tint.with_alpha(110)),
+            (7.0, Color::WHITE.with_alpha(220)),
+            (3.0, Color::WHITE),
+        ] {
+            shapes::fill_circle(fb, cx, cy, (radius * size) as i32, color);
+        }
     }
 
 }

@@ -20,7 +20,7 @@ def build(self_test=True):
 
 
 class Lumen:
-    def __init__(self, shots=None):
+    def __init__(self, shots=None, clock="localtime"):
         self.shots = shots
         self.cursor = None
         self.trail = []
@@ -35,8 +35,9 @@ class Lumen:
                 "-m", "512M",
                 "-serial", "stdio",
                 "-display", "none",
-                "-rtc", "base=localtime",
+                "-rtc", f"base={clock}",
                 "-no-reboot",
+                "-nic", "none",
                 "-monitor", f"unix:{monitor},server,nowait",
             ],
             stdin=subprocess.DEVNULL,
@@ -94,8 +95,8 @@ class Lumen:
         return [line for line in self.serial().splitlines() if any(mark in line for mark in FAILURES)]
 
     def boot(self):
-        self._wait(lambda: "entering main loop" in self.serial(), 60)
-        time.sleep(1.6)
+        self._wait(lambda: "[shell] awake" in self.serial(), 60)
+        time.sleep(0.8)
 
     def unlock(self):
         self.key("spc", rest=1.6)

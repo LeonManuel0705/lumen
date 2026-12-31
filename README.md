@@ -62,6 +62,8 @@ latency all become kernel concerns.
   stars and a moon. Left alone, the sky follows the clock
 * A new sky is painted, blurred and tinted in slices between frames, then rolls in from the
   top, so changing it never stalls the desktop
+* The first sky is baked the same way behind a glowing ember, whose light is the progress bar,
+  so the machine is already animating while it still boots
 
 **Animation**
 
@@ -102,8 +104,10 @@ cargo run
 That builds the kernel for `x86_64-unknown-none`, assembles a bootable BIOS disk image,
 and launches QEMU at 1280x720 with the host clock passed through.
 
-The current build boots into a lock screen. Any key or a click unlocks it, and the desktop
-arrives with two windows. Drag them by the title bar, or throw them and let them glide to a
+The screen starts black with a single ember. It warms up as the first sky is painted, then
+opens it like an iris and stays behind as the cursor. What it uncovers is the lock screen. Any
+key or a click unlocks it, even one pressed while the ember still glows, and the desktop arrives
+with two windows. Drag them by the title bar, or throw them and let them glide to a
 stop. Drag one against the left or right edge to fill that half of the screen, or against the
 top edge to fill all of it; a pale pane shows where it will land, and dragging it away again
 gives it its old size back. Pull the dotted grip in the bottom right corner to resize a window,
@@ -237,6 +241,7 @@ still, and prints the seed and the last actions so `--seed` can play the same in
 | `kernel/src/mem/` | Frame allocator, page mapping, heap allocator |
 | `kernel/src/display.rs` | Frame composition, the glass planes and the compositor self-test |
 | `kernel/src/scene.rs` | The shell: lock screen, unlock, cursor, ripples and keyboard shortcuts |
+| `kernel/src/dawn.rs` | The ember and the iris it opens at boot |
 | `kernel/src/sky.rs` | The four skies and which hour gets which |
 | `kernel/src/theme.rs` | Settings shared by the whole desktop: accent, tempo, springiness, clock |
 | `kernel/src/controls.rs` | Slider, switch and button tray |

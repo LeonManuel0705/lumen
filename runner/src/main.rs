@@ -37,6 +37,7 @@ fn main() {
 
     println!("\x1b[35m[lumen]\x1b[0m assembling BIOS disk image...");
     let mut boot_config = bootloader::BootConfig::default();
+    boot_config.frame_buffer_logging = false;
     boot_config.frame_buffer.minimum_framebuffer_width = Some(1280);
     boot_config.frame_buffer.minimum_framebuffer_height = Some(720);
     bootloader::BiosBoot::new(&kernel_elf)
@@ -65,6 +66,8 @@ fn main() {
         "-rtc",
         "base=localtime",
         "-no-reboot",
+        "-nic",
+        "none",
     ]);
     qemu.args(extra.split_whitespace());
     let status = qemu

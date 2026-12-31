@@ -431,23 +431,45 @@ fn falloff(v: i32, start: i32, len: i32, spread: i32) -> u8 {
 }
 
 pub fn radial_glow<C: Canvas>(fb: &mut C, cx: i32, cy: i32, r: i32, inner: Color, outer_alpha: u8) {
+    let alpha = |t: u32| (inner.a as u32 * (255 - t) / 255 + outer_alpha as u32 * t / 255) as u8;
+    glow(fb, cx, cy, r, inner, core::array::from_fn(|t| alpha(t as u32)));
+}
+
+pub fn soft_glow<C: Canvas>(fb: &mut C, cx: i32, cy: i32, r: i32, inner: Color) {
+    let alpha = |t: u32| {
+        let left = 255 - t;
+        (inner.a as u32 * left * left * left / (255 * 255 * 255)) as u8
+    };
+    glow(fb, cx, cy, r, inner, core::array::from_fn(|t| alpha(t as u32)));
+}
+
+const GLOW_RUN: usize = 256;
+
+fn glow<C: Canvas>(fb: &mut C, cx: i32, cy: i32, r: i32, inner: Color, alphas: [u8; 256]) {
     if r <= 0 { return; }
     let r_sq = r as i64 * r as i64;
     let fall = ((255i64 << 32) + r_sq - 1) / r_sq;
-    let mut alphas = [0u8; 256];
-    for (t, slot) in alphas.iter_mut().enumerate() {
-        *slot = (inner.a as u32 * (255 - t as u32) / 255 + outer_alpha as u32 * t as u32 / 255) as u8;
-    }
+    let shades = alphas.map(|alpha| inner.with_alpha(alpha));
+    let mut run = [Color::TRANSPARENT; GLOW_RUN];
     let (bx0, by0, bx1, by1) = fb.bounds();
     for py in (cy - r).max(by0)..(cy + r).min(by1) {
         let dy = (py - cy) as i64;
         let reach = r_sq - dy * dy - 1;
         if reach < 0 { continue; }
         let half = reach.isqrt() as i32;
-        for px in (cx - half).max(bx0)..(cx + half + 1).min(bx1) {
-            let dx = (px - cx) as i64;
-            let t = (((dx * dx + dy * dy) * fall) >> 32).min(255);
-            fb.blend_pixel(px as usize, py as usize, inner.with_alpha(alphas[t as usize]));
+        let (mut from, to) = ((cx - half).max(bx0), (cx + half + 1).min(bx1));
+        while from < to {
+            let n = ((to - from) as usize).min(GLOW_RUN);
+            let dx = (from - cx) as i64;
+            let mut depth = (dx * dx + dy * dy) * fall;
+            let mut growth = (2 * dx + 1) * fall;
+            for slot in run[..n].iter_mut() {
+                *slot = shades[((depth >> 32) as usize).min(255)];
+                depth += growth;
+                growth += 2 * fall;
+            }
+            fb.blend_row(from as usize, py as usize, &run[..n], 255);
+            from += n as i32;
         }
     }
 }

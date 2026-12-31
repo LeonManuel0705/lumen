@@ -17,7 +17,10 @@ const BLUR_ROWS: usize = 16;
 const BLUR_COLUMNS: usize = 24;
 const TINT_PARTS: usize = 4;
 const REVEAL_FRAMES: usize = 40;
+const IRIS_FRAMES: usize = 50;
+const IRIS_RIM: i32 = 16;
 const BAKE_BUDGET_PERCENT: u64 = 55;
+const FIRST_BAKE_BUDGET_PERCENT: u64 = 66;
 const GLASS_ALPHAS: [u8; 7] = [92, 97, 102, 107, 112, 130, 150];
 
 struct Display {
@@ -41,8 +44,17 @@ enum Stage {
     Reveal(usize),
 }
 
+#[derive(Copy, Clone)]
+pub struct Iris {
+    pub center: (i32, i32),
+    pub radius: i32,
+    pub reach: i32,
+}
+
 struct Oven {
     sky: Sky,
+    slices: usize,
+    iris: Option<Iris>,
     background: Vec<u8>,
     blurred: Vec<u8>,
     planes: Vec<GlassPlane>,
@@ -55,7 +67,21 @@ impl Oven {
             .iter()
             .map(|alpha| GlassPlane { tint: Color::LUMEN_CARD.with_alpha(*alpha), pixels: vec![0; len] })
             .collect();
-        Self { sky, background: vec![0; len], blurred: vec![0; len], planes, stage: Stage::Paint(0) }
+        Self {
+            sky,
+            slices: 0,
+            iris: None,
+            background: vec![0; len],
+            blurred: vec![0; len],
+            planes,
+            stage: Stage::Paint(0),
+        }
+    }
+
+    fn share(&self, info: FrameBufferInfo) -> f32 {
+        let blurring = info.height.div_ceil(BLUR_ROWS) + info.width.div_ceil(BLUR_COLUMNS);
+        let all = info.height.div_ceil(PAINT_ROWS) + blurring * GLASS_PASSES + GLASS_ALPHAS.len() * TINT_PARTS;
+        (self.slices as f32 / all as f32).min(1.0)
     }
 
     fn is_ready(&self) -> bool {
@@ -63,6 +89,7 @@ impl Oven {
     }
 
     fn bake_slice(&mut self, info: FrameBufferInfo) {
+        self.slices += 1;
         self.stage = match self.stage {
             Stage::Paint(row) => {
                 let mut fb = Framebuffer::from_raw(&mut self.background, info);
@@ -115,6 +142,47 @@ impl Oven {
             }
             ready => ready,
         };
+    }
+}
+
+impl Iris {
+    fn around(center: (i32, i32), (w, h): (i32, i32)) -> Self {
+        let dx = center.0.max(w - center.0) as i64;
+        let dy = center.1.max(h - center.1) as i64;
+        Self { center, radius: 0, reach: (dx * dx + dy * dy).isqrt() as i32 + IRIS_RIM }
+    }
+
+    fn at(&self, frame: usize) -> Self {
+        let t = easing::ease_in_out_cubic(frame as f32 / IRIS_FRAMES as f32);
+        Self { radius: (self.reach as f32 * t) as i32, ..*self }
+    }
+
+    fn bounds(&self) -> Rect {
+        let half = self.radius + IRIS_RIM;
+        Rect::from_size(self.center.0 - half, self.center.1 - half, half * 2, half * 2)
+    }
+
+    fn chord(&self, y: i32) -> i32 {
+        let dy = (y - self.center.1) as i64;
+        let left = self.radius as i64 * self.radius as i64 - dy * dy;
+        if left > 0 { left.isqrt() as i32 } else { 0 }
+    }
+
+    fn uncover(&self, wider: &Iris, onto: &mut [u8], fresh: &[u8], info: FrameBufferInfo) {
+        let bpp = info.bytes_per_pixel;
+        let stride = info.stride * bpp;
+        let rows = (onto.len() / stride.max(1)) as i32;
+        let (cx, cy) = self.center;
+        for y in (cy - wider.radius).max(0)..(cy + wider.radius).min(rows) {
+            let (inner, outer) = (self.chord(y), wider.chord(y));
+            for (from, to) in [(cx - outer, cx - inner), (cx + inner, cx + outer)] {
+                let from = from.clamp(0, info.width as i32) as usize;
+                let to = to.clamp(0, info.width as i32) as usize;
+                let row = y as usize * stride;
+                let run = row + from * bpp..row + to.max(from) * bpp;
+                onto[run.clone()].copy_from_slice(&fresh[run]);
+            }
+        }
     }
 }
 
@@ -356,6 +424,7 @@ pub fn init(fb: &'static mut BootFb) {
     let info = fb.info();
     let buf = fb.buffer_mut();
     let len = buf.len();
+    buf.fill(0);
     let front = buf.as_mut_ptr();
 
     *DISPLAY.lock() = Some(Display {
@@ -431,33 +500,22 @@ pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {
     None
 }
 
-pub fn bake_now(sky: Sky) {
-    let mut guard = DISPLAY.lock();
-    let Some(display) = guard.as_mut() else { return };
-    let mut oven = Oven::new(sky, display.back.len());
-    while !oven.is_ready() {
-        oven.bake_slice(display.info);
-    }
-    display.background = oven.background;
-    display.blurred = oven.blurred;
-    display.planes = oven.planes;
-    display.glass_boost = sky.palette().glass_boost;
-}
-
 pub fn begin_baking(sky: Sky) {
     if let Some(display) = DISPLAY.lock().as_mut() {
         display.oven = Some(Oven::new(sky, display.back.len()));
     }
 }
 
-pub fn keep_baking() -> Option<Rect> {
+pub fn keep_baking(spark: (i32, i32)) -> Option<Rect> {
     let mut guard = DISPLAY.lock();
     let display = guard.as_mut()?;
     let info = display.info;
     let oven = display.oven.as_mut()?;
 
     let started = arch::cycles();
-    let budget = arch::cycles_per_tick() * BAKE_BUDGET_PERCENT / 100;
+    let first = display.planes.is_empty();
+    let percent = if first { FIRST_BAKE_BUDGET_PERCENT } else { BAKE_BUDGET_PERCENT };
+    let budget = arch::cycles_per_tick() * percent / 100;
     while !oven.is_ready() {
         oven.bake_slice(info);
         if arch::cycles() - started > budget {
@@ -468,6 +526,23 @@ pub fn keep_baking() -> Option<Rect> {
 
     let stride = info.stride * info.bytes_per_pixel;
     let rows = display.back.len() / stride.max(1);
+    if first {
+        let size = (info.width as i32, rows as i32);
+        let before = oven.iris.unwrap_or(Iris::around(spark, size));
+        let now = before.at(frame + 1);
+        before.uncover(&now, &mut display.background, &oven.background, info);
+        oven.iris = Some(now);
+        oven.stage = Stage::Reveal(frame + 1);
+        if frame + 1 == IRIS_FRAMES {
+            if let Some(oven) = display.oven.take() {
+                display.glass_boost = oven.sky.palette().glass_boost;
+                display.background = oven.background;
+                display.blurred = oven.blurred;
+                display.planes = oven.planes;
+            }
+        }
+        return Some(now.bounds());
+    }
     let edge = |frame: usize| {
         let t = easing::ease_in_out_cubic(frame as f32 / REVEAL_FRAMES as f32);
         ((rows as f32 * t) as usize).min(rows)
@@ -487,6 +562,14 @@ pub fn keep_baking() -> Option<Rect> {
         display.oven = None;
         Some(Rect::new(0, 0, info.width as i32, rows as i32))
     }
+}
+
+pub fn iris() -> Option<Iris> {
+    DISPLAY.lock().as_ref()?.oven.as_ref()?.iris
+}
+
+pub fn baked_share() -> f32 {
+    DISPLAY.lock().as_ref().map_or(1.0, |d| d.oven.as_ref().map_or(1.0, |oven| oven.share(d.info)))
 }
 
 pub fn is_baking() -> bool {

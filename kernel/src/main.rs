@@ -9,6 +9,7 @@ mod apps;
 mod arch;
 mod controls;
 mod datefmt;
+mod dawn;
 mod display;
 mod dock;
 mod gfx;
@@ -66,7 +67,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     arch::init();
     serial_println!("[lumen] arch ready (gdt/idt/pic/pit/ps2)");
 
-    let boot_time = arch::rtc::read_at_edge();
+    let boot_time = arch::rtc::read();
     serial_println!(
         "[lumen] rtc {:02}:{:02}:{:02}",
         boot_time.hours,
@@ -74,6 +75,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         boot_time.seconds
     );
     let mut day_base = day_seconds(&boot_time);
+    let mut second_is_open = true;
     let mut tick_origin = TICKS.load(Ordering::Relaxed);
     let mut last_sync = tick_origin;
 
@@ -93,11 +95,6 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     let mut scene = Scene::new(width, height, first_sky);
     scene.set_clock(day_base);
     scene.set_date(&date_buf[..date_len]);
-    serial_println!("[lumen] baking wallpaper and glass cache");
-    let bake_started = TICKS.load(Ordering::Relaxed);
-    display::bake_now(first_sky);
-    theme::set_wall_ink(first_sky.palette().ink, true);
-    serial_println!("[lumen] baked in {} ticks", TICKS.load(Ordering::Relaxed) - bake_started);
     scene.repaint_everything();
     let mut previous_damage = gfx::Damage::new(width as i32, height as i32);
 
@@ -143,6 +140,14 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
                 tick_origin = now;
             }
             refresh_date(&mut scene, &mut date_buf);
+        }
+        if second_is_open {
+            let t = arch::rtc::read();
+            if t.seconds != boot_time.seconds {
+                second_is_open = false;
+                day_base = day_seconds(&t);
+                tick_origin = now;
+            }
         }
         let shown = (day_base + ticks_to_secs(now - tick_origin) as u32) % 86_400;
         if shown < last_shown {
