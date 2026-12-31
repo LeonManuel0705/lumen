@@ -15,7 +15,7 @@ CHORDS = (
     + [f"alt-{key}" for key in ("b", "c", "d", "e", "g", "h", "r", "s", "t", "u", "x", "ret")]
     + [f"alt-shift-{key}" for key in ("b", "c", "h", "m", "r", "v", "ret")]
     + ["ctrl-w", "ctrl-m", "ctrl-shift-m", "ctrl-alt-m", "ctrl-alt-w", "ctrl-shift-w", "ctrl-l", "tab", "shift-tab", "esc"]
-    + ["ctrl-left", "ctrl-right"] + [f"{mods}-{space}" for mods in ("alt", "alt-shift") for space in "123"]
+    + ["ctrl-left", "ctrl-right", "alt-spc", "alt-tab"] + [f"{mods}-{space}" for mods in ("alt", "alt-shift") for space in "123"]
 )
 LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", *ARROWS]
 AUDIBLE = 300
@@ -80,6 +80,33 @@ def spaces(vm):
     vm.key("alt-shift-1", rest=1.0)
     if vm.serial().count("[wm] space") < 9:
         return "the desktop did not change its space often enough"
+
+
+def overview(vm):
+    vm.key("alt-2", rest=0.9)
+    vm.key("3", rest=0.7)
+    vm.key("6", rest=0.7)
+    vm.key("alt-spc", rest=0.15)
+    vm.shot("spreading")
+    vm.key("alt-spc", rest=0.2)
+    vm.key("alt-tab", rest=0.9)
+    vm.shot("overview")
+    for key in ("tab", "shift-tab", "left", "down", "right", "up", "left"):
+        vm.key(key, rest=0.15)
+    vm.key("ret", rest=1.0)
+    vm.move(520, 40)
+    vm.click(rest=0.9)
+    vm.move(1080, 200)
+    vm.click(rest=1.0)
+    vm.key("alt-spc", rest=0.5)
+    vm.key("ctrl-l", rest=1.2)
+    vm.unlock()
+    vm.key("alt-spc", rest=0.3)
+    vm.key("1", rest=1.0)
+    for app in ("3", "6"):
+        vm.key(app, rest=1.0)
+        vm.key("ctrl-w", rest=0.5)
+    vm.key("alt-1", rest=1.0)
 
 
 def clock(vm):
@@ -192,10 +219,11 @@ def lock(vm):
     vm.unlock()
 
 
-TOUR = [windows, throws, spaces, clock, ball, sound, genie, colours, sketch, skies, weather, crowd, lock]
+TOUR = [windows, throws, spaces, overview, clock, ball, sound, genie, colours, sketch, skies, weather, crowd, lock]
 
 
 EVIDENCE = {
+    overview: ("overview of 4 windows", "[shell] locking"),
     throws: ("snapped",),
     genie: ("minimized", "restored", "closing"),
     colours: ("opened",),

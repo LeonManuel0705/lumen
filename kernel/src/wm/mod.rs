@@ -1,6 +1,7 @@
 mod genie;
 mod glide;
 mod layout;
+mod overview;
 mod snap;
 mod spaces;
 mod window;
@@ -17,6 +18,7 @@ use crate::theme;
 
 pub use spaces::SPACES;
 
+use overview::Overview;
 use snap::{Ghost, Zone};
 use spaces::Spaces;
 use window::{Placement, Window};
@@ -66,6 +68,7 @@ pub struct WindowManager {
     layout_memory: Vec<(u32, Placement, Option<Placement>)>,
     ghost: Ghost,
     spaces: Spaces,
+    overview: Overview,
     title_click: (u32, f32),
     tiles: [[f32; 4]; SLOTS],
     poured: Vec<AppKind>,
@@ -83,6 +86,7 @@ impl WindowManager {
             layout_memory: Vec::new(),
             ghost: Ghost::new(),
             spaces: Spaces::new(width),
+            overview: Overview::new(),
             title_click: (0, DOUBLE_CLICK_SECONDS),
             tiles,
             poured: Vec::new(),
@@ -116,6 +120,7 @@ impl WindowManager {
     }
 
     pub fn open(&mut self, kind: AppKind, x: f32, y: f32, delay: f32) {
+        self.leave_overview();
         if let Some(idx) = self.index_of_kind(kind) {
             self.go_to_space(self.windows[idx].space);
             let mut win = self.windows.remove(idx);
@@ -293,6 +298,7 @@ impl WindowManager {
         crate::serial_println!("[wm] space {}", space + 1);
         self.spaces.go_to(space);
         sound::chime(SPACE_NOTES[space]);
+        self.leave_overview();
         let companion = self.dragging.as_ref().map(|drag| drag.id);
         self.resizing = None;
         self.pressing = None;
@@ -424,7 +430,9 @@ impl WindowManager {
         let cursor = pointer.at;
         let real_dt = dt / theme::tempo();
         self.title_click.1 += real_dt;
-        if pointer.clicked {
+        let settled = !self.is_overview() && self.overview.share() == 0.0;
+        self.update_overview(dt, pointer);
+        if pointer.clicked && settled {
             self.press(cursor.0, cursor.1);
         }
         if !pointer.held {
@@ -441,12 +449,12 @@ impl WindowManager {
         }
         self.follow_drag(real_dt, cursor);
 
-        let focused_id = self.focused_id();
+        let focused_id = self.overview.chosen().or(self.focused_id());
         let under_cursor = self
             .windows
             .iter()
             .rfind(|w| w.is_interactive() && w.contains(cursor.0, cursor.1))
-            .filter(|_| !pointer.covered)
+            .filter(|_| !pointer.covered && settled)
             .map(|w| w.id);
         let dragging_id = self.dragging.as_ref().map(|drag| drag.id);
         let zone = self.dragging.as_ref().and_then(|drag| drag.zone);
@@ -492,20 +500,27 @@ impl WindowManager {
 
     pub fn settle(&mut self) {
         self.ghost = Ghost::new();
+        self.overview = Overview::new();
         for win in self.windows.iter_mut() {
             win.finish_genie();
+            win.cell = None;
         }
     }
 
+    fn screen_rect(&self) -> Rect {
+        Rect::from_size(0, 0, self.screen.0 as i32, self.screen.1 as i32)
+    }
+
     pub fn render_surfaces(&mut self) {
-        let screen = Rect::from_size(0, 0, self.screen.0 as i32, self.screen.1 as i32);
+        let screen = self.screen_rect();
         for win in self.windows.iter_mut().filter(|w| w.painted().intersects(&screen)) {
             win.refresh();
         }
     }
 
     pub fn stale_ink(&self) -> Option<(&'static str, usize, usize)> {
-        self.windows.iter().find_map(|w| w.stale_ink().map(|(x, y)| (w.app.title(), x, y)))
+        let screen = self.screen_rect();
+        self.windows.iter().filter(|w| w.painted().intersects(&screen)).find_map(|w| w.stale_ink().map(|(x, y)| (w.app.title(), x, y)))
     }
 
     pub fn damage_into(&mut self, into: &mut Damage) {

@@ -8,6 +8,7 @@ use crate::sound;
 
 use super::genie::{Flow, Genie};
 use super::glide::Glide;
+use super::overview::Cell;
 use super::TOP_BAR_FLOOR;
 
 pub const TITLE_BAR: i32 = 38;
@@ -24,6 +25,7 @@ const TINT_REST: f32 = 92.0;
 const TINT_FOCUS: f32 = 20.0;
 const ARRIVAL_KICK: f32 = 16.0;
 const VIEW_MARGIN: f32 = 8.0;
+const SCALE_SPILL: i32 = 2;
 const FAINTEST: u8 = 4;
 const TINT_STEPS: f32 = 4.0;
 const DOT_REST: Color = Color::rgba(255, 255, 255, 150);
@@ -51,6 +53,8 @@ pub struct Window {
     pub away: bool,
     pub carried: bool,
     pub shift: f32,
+    pub cell: Option<Cell>,
+    pub zoom: f32,
     pub before_snap: Option<Placement>,
     pub lift: Spring,
     pub glide: Glide,
@@ -87,6 +91,8 @@ impl Window {
             away: false,
             carried: false,
             shift: 0.0,
+            cell: None,
+            zoom: 0.0,
             before_snap: None,
             lift: Spring::new(0.0, 190.0, 22.0),
             glide: Glide::new(),
@@ -146,7 +152,8 @@ impl Window {
     }
 
     fn scale(&self) -> f32 {
-        self.presentation().0 * (1.0 + 0.02 * self.lift.current.clamp(0.0, 1.5))
+        let zoom = self.cell.map_or(1.0, |cell| easing::lerp(1.0, cell.scale, self.zoom));
+        self.presentation().0 * (1.0 + 0.02 * self.lift.current.clamp(0.0, 1.5)) * zoom
     }
 
     pub fn is_leaving(&self) -> bool {
@@ -213,6 +220,15 @@ impl Window {
         crate::serial_println!("[wm] window {} restored", self.id);
     }
 
+    pub fn is_on_show(&self) -> bool {
+        !self.is_leaving() && !self.is_pouring() && !self.minimized
+    }
+
+    pub fn frame_contains(&self, (px, py): (f32, f32)) -> bool {
+        let (x, y, w, h) = self.frame_rect();
+        px >= x as f32 && py >= y as f32 && px < (x + w) as f32 && py < (y + h) as f32
+    }
+
     pub fn is_tucked_away(&self) -> bool {
         !self.is_leaving() && !self.away && (self.minimized || self.is_pouring())
     }
@@ -244,12 +260,13 @@ impl Window {
     pub fn visual(&self) -> [f32; 4] {
         let [dx, dy, dw, dh] = self.glide.offset();
         let (least_w, least_h) = Self::outer_size(self.smallest());
-        [
-            self.x + dx + self.shift,
-            self.y + dy,
-            (self.width as f32 + dw).max(least_w as f32),
-            (self.height as f32 + dh).max(least_h as f32),
-        ]
+        let (w, h) = ((self.width as f32 + dw).max(least_w as f32), (self.height as f32 + dh).max(least_h as f32));
+        let (mut x, mut y) = (self.x + dx + self.shift, self.y + dy);
+        if let Some(cell) = self.cell {
+            x += (cell.center.0 - w * 0.5 - x) * self.zoom;
+            y += (cell.center.1 - h * 0.5 - y) * self.zoom;
+        }
+        [x, y, w, h]
     }
 
     fn frame_rect(&self) -> (i32, i32, i32, i32) {
@@ -496,7 +513,6 @@ impl Window {
         self.first_frame = false;
         let Some(ink) = ink else { return };
 
-        let (x, y, _, _) = self.frame_rect();
         let changed = ink.union(&self.last_ink).intersect(&full);
         self.last_ink = ink;
 
@@ -507,7 +523,28 @@ impl Window {
         self.surface.set_clip(full);
         self.content_damage = self
             .content_damage
-            .union(&changed.translate(x + CONTENT_INSET, y + TITLE_BAR));
+            .union(&self.on_screen(changed));
+    }
+
+    fn content_frame(&self) -> (i32, i32, i32, i32) {
+        let (x, y, w, h) = self.frame_rect();
+        let scale = self.scale();
+        let (inset, bar) = ((CONTENT_INSET as f32 * scale) as i32, (TITLE_BAR as f32 * scale) as i32);
+        (x + inset, y + bar, w - inset * 2, h - bar - inset)
+    }
+
+    fn on_screen(&self, part: Rect) -> Rect {
+        let (x, y, w, h) = self.content_frame();
+        let (sw, sh) = (self.surface.width() as i32, self.surface.height() as i32);
+        if part.is_empty() || (w, h) == (sw, sh) {
+            return part.translate(x, y);
+        }
+        Rect::new(
+            x + part.x0 * w / sw - SCALE_SPILL,
+            y + part.y0 * h / sh - SCALE_SPILL,
+            x + part.x1 * w / sw + SCALE_SPILL,
+            y + part.y1 * h / sh + SCALE_SPILL,
+        )
     }
 
     pub fn stale_ink(&self) -> Option<(usize, usize)> {

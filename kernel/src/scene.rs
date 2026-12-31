@@ -7,7 +7,7 @@ use crate::dawn::Dawn;
 use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
-use crate::input::{Key, KeyBatch, Snapshot};
+use crate::input::{Key, KeyBatch, KeyEvent, Snapshot};
 use crate::pager::Pager;
 use crate::sky::Sky;
 use crate::sound;
@@ -47,7 +47,7 @@ impl Ripple {
 }
 
 fn space_key(c: char) -> Option<usize> {
-    [['1', '!'], ['2', '@'], ['3', '#']].iter().position(|keys| keys.contains(&c)).filter(|space| *space < SPACES)
+    (c as usize).checked_sub('1' as usize).filter(|space| *space < SPACES)
 }
 
 pub struct Scene {
@@ -343,6 +343,23 @@ impl Scene {
         }
     }
 
+    fn steer_overview(&mut self, event: &KeyEvent) -> bool {
+        match event.key {
+            Key::Tab if event.mods.alt => self.windows.leave_overview(),
+            Key::Space if event.mods.alt => self.windows.leave_overview(),
+            Key::Escape => self.windows.leave_overview(),
+            Key::Enter | Key::Space => self.windows.pick_chosen(),
+            Key::Tab => self.windows.choose_next(event.mods.shift),
+            Key::Left if !event.mods.ctrl => self.windows.choose_beside(-1, 0),
+            Key::Right if !event.mods.ctrl => self.windows.choose_beside(1, 0),
+            Key::Up => self.windows.choose_beside(0, -1),
+            Key::Down => self.windows.choose_beside(0, 1),
+            Key::Char(c) => return !(LOCK_KEY == event.key && event.mods.ctrl || ('1'..='6').contains(&c)),
+            _ => return !(event.mods.ctrl && matches!(event.key, Key::Left | Key::Right)),
+        }
+        true
+    }
+
     fn handle_shortcuts(&mut self, keys: &KeyBatch) -> KeyBatch {
         let mut rest = KeyBatch::EMPTY;
         for event in keys.iter() {
@@ -353,7 +370,11 @@ impl Scene {
                 rest.push(*event);
                 continue;
             }
+            if self.windows.is_overview() && self.steer_overview(event) {
+                continue;
+            }
             match event.key {
+                Key::Space | Key::Tab if event.mods.alt => self.windows.toggle_overview(),
                 Key::Escape => self.windows.close_focused(),
                 LOCK_KEY if event.mods.ctrl => self.begin_lock(),
                 Key::Char('w') if event.mods.ctrl && event.mods.alt => self.windows.close_others(),
@@ -468,8 +489,10 @@ impl Scene {
                 if input.wheel != 0 {
                     self.windows.step_space(-input.wheel.signum());
                 }
-                if let Some(space) = Pager::space_at(self.top_bar_rect(), cursor.0, cursor.1).filter(|_| click) {
-                    self.windows.go_to_space(space);
+                match Pager::space_at(self.top_bar_rect(), cursor.0, cursor.1) {
+                    Some(space) if click => self.windows.go_to_space(space),
+                    None if click => self.windows.toggle_overview(),
+                    _ => {}
                 }
             }
             let taken = self.apply_dock(action) || covered;

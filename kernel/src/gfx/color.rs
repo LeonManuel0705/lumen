@@ -85,6 +85,19 @@ impl Color {
         Self { a: mul255(self.a, factor), ..self }
     }
 
+    #[inline(always)]
+    pub fn halfway(self, other: Color) -> Color {
+        if self == other {
+            return self;
+        }
+        if self.a == 0 || other.a == 0 {
+            let inked = if self.a == 0 { other } else { self };
+            return inked.with_alpha(inked.a / 2);
+        }
+        let mix = |a: u8, b: u8| ((a as u16 + b as u16) / 2) as u8;
+        Color { r: mix(self.r, other.r), g: mix(self.g, other.g), b: mix(self.b, other.b), a: mix(self.a, other.a) }
+    }
+
     pub fn lerp(a: Color, b: Color, t: u8) -> Color {
         let mix = |x: u8, y: u8| -> u8 {
             let xi = x as u16;

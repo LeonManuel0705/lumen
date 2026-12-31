@@ -47,6 +47,8 @@ latency all become kernel concerns.
   tinted once for the whole wallpaper at boot, so drawing it is a row copy
 * Three spaces side by side. Their windows glide past in front of a sky that stays put, the
   pill in the top bar stretches along with them, and a window can be taken from one to the next
+* An overview: every window of every space flies into a grid and keeps running in miniature,
+  scaled with four samples per pixel, until one is picked
 * A genie: a minimised window takes a portrait of itself and pours it into its dock icon row
   by row, over the dock and behind the icon, and can turn around halfway
 * Damage tracking: a frame repaints only the regions that changed, with a clip rectangle
@@ -142,6 +144,7 @@ window comes back from its dock icon.
 | Alt-Shift-M | Minimise every window except the focused one |
 | Ctrl-Alt-M | Bring back every minimised window |
 | Alt-D | Show the bare desktop, press again to bring every window back |
+| Alt-Space, Alt-Tab, click on the top bar | Show every window at once. Pick one with a click, or with the arrows or Tab and Enter |
 | Ctrl-Left, Ctrl-Right, Alt-1 to Alt-3 | Glide to another space. So do the dots in the top bar and the wheel above it |
 | Alt-Shift-1 to Alt-Shift-3 | Take the focused window along to another space, as does switching while you drag it |
 | Alt with an arrow | Move the focused window by 40 pixels |

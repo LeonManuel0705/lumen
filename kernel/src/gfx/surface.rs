@@ -181,14 +181,25 @@ impl Surface {
             *column = sx.min(self.width - 1) as u16;
         }
         let mut row = [Color::TRANSPARENT; SCRATCH_ROW];
+        let smooth = w < self.width as i32;
         for py in y0..y1 {
             let sy = (((py - y) as i64 * step_y >> 16) as usize).min(self.height - 1);
-            if self.inked[sy] == NO_INK {
+            let below = (sy + smooth as usize).min(self.height - 1);
+            if self.inked[sy] == NO_INK && self.inked[below] == NO_INK {
                 continue;
             }
             let source = &self.pixels[sy * self.width..(sy + 1) * self.width];
-            for (slot, column) in row[..n].iter_mut().zip(&columns[..n]) {
-                *slot = source[*column as usize];
+            if smooth {
+                let under = &self.pixels[below * self.width..(below + 1) * self.width];
+                for (slot, column) in row[..n].iter_mut().zip(&columns[..n]) {
+                    let left = *column as usize;
+                    let right = (left + 1).min(self.width - 1);
+                    *slot = source[left].halfway(source[right]).halfway(under[left].halfway(under[right]));
+                }
+            } else {
+                for (slot, column) in row[..n].iter_mut().zip(&columns[..n]) {
+                    *slot = source[*column as usize];
+                }
             }
             dst.blend_row(x0 as usize, py as usize, &row[..n], opacity);
         }
