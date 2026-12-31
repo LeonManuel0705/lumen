@@ -143,11 +143,19 @@ pub fn stroke_circle<C: Canvas>(fb: &mut C, cx: i32, cy: i32, r: i32, thickness:
     let outer_i = outer as i32;
     let (bx0, by0, bx1, by1) = fb.bounds();
     for py in (cy - outer_i - 1).max(by0)..(cy + outer_i + 1).min(by1) {
-        for px in (cx - outer_i - 1).max(bx0)..(cx + outer_i + 1).min(bx1) {
-            let cov = ring_coverage(px, py, cx, cy, inner, outer, inner_sq, outer_sq);
-            if cov == 0 { continue; }
-            let pixel = if cov == 255 { c } else { c.fade(cov) };
-            fb.blend_pixel(px as usize, py as usize, pixel);
+        let dy = (py - cy) as i64;
+        let reach = (outer + 1) * (outer + 1) - dy * dy;
+        if reach < 0 { continue; }
+        let half = reach.isqrt() as i32;
+        let hollow = inner_sq - 2 * inner - 2 - dy * dy;
+        let hole = if inner > 1 && hollow >= 0 { hollow.isqrt() as i32 } else { -1 };
+        for (from, to) in [(cx - half, cx - hole), (cx + hole.max(0) + 1, cx + half + 1)] {
+            for px in from.max(bx0)..to.min(bx1) {
+                let cov = ring_coverage(px, py, cx, cy, inner, outer, inner_sq, outer_sq);
+                if cov > 0 {
+                    fb.blend_pixel(px as usize, py as usize, c.fade(cov));
+                }
+            }
         }
     }
 }
@@ -176,18 +184,23 @@ fn ring_coverage(px: i32, py: i32, cx: i32, cy: i32, inner: i64, outer: i64, inn
 }
 
 pub fn fill_ellipse<C: Canvas>(fb: &mut C, cx: i32, cy: i32, rx: i32, ry: i32, c: Color) {
-    if rx <= 0 || ry <= 0 { return; }
-    let rx2 = rx as i64;
-    let ry2 = ry as i64;
-    let denom = rx2 * rx2 * ry2 * ry2;
-    let (bx0, by0, bx1, by1) = fb.bounds();
-    for py in (cy - ry - 1).max(by0)..(cy + ry + 1).min(by1) {
-        for px in (cx - rx - 1).max(bx0)..(cx + rx + 1).min(bx1) {
-            let cov = ellipse_coverage(px, py, cx, cy, rx as i64, ry as i64, denom);
-            if cov == 0 { continue; }
-            let pixel = if cov == 255 { c } else { c.fade(cov) };
-            fb.blend_pixel(px as usize, py as usize, pixel);
-        }
+    if rx <= 0 || ry <= 0 || c.a == 0 { return; }
+    let (rx, ry) = (rx as i64, ry as i64);
+    let (rx2, ry2) = (rx * rx, ry * ry);
+    let denom = rx2 * ry2;
+    let soft = 2 * rx * ry * (rx + ry);
+    let (_, by0, _, by1) = fb.bounds();
+    for py in (cy - ry as i32 - 1).max(by0)..(cy + ry as i32 + 1).min(by1) {
+        let dy = (py - cy) as i64;
+        let reach = denom + soft - dy * dy * rx2;
+        if reach < 0 { continue; }
+        let half = ((reach / ry2).isqrt() as i32).min(rx as i32 + 1);
+        let core = denom - soft - dy * dy * rx2 - 1;
+        let solid = if core < 0 { (0, 0) } else {
+            let half = (core / ry2).isqrt() as i32;
+            (cx - half, cx + half + 1)
+        };
+        edged_row(fb, py, (cx - half, cx + half + 1), solid, c, |px| ellipse_coverage(px, py, cx, cy, rx, ry, denom));
     }
 }
 
@@ -220,23 +233,66 @@ fn ellipse_coverage(px: i32, py: i32, cx: i32, cy: i32, rx: i64, ry: i64, denom:
 }
 
 pub fn fill_circle<C: Canvas>(fb: &mut C, cx: i32, cy: i32, r: i32, c: Color) {
-    if r <= 0 { return; }
-    let r2 = r + 1;
-    let (bx0, by0, bx1, by1) = fb.bounds();
-    for py in (cy - r2).max(by0)..(cy + r2).min(by1) {
-        for px in (cx - r2).max(bx0)..(cx + r2).min(bx1) {
-            let cov = circle_coverage(px, py, cx, cy, r);
-            if cov == 0 { continue; }
-            let pixel = if cov == 255 { c } else { c.fade(cov) };
-            fb.blend_pixel(px as usize, py as usize, pixel);
+    if r <= 0 || c.a == 0 { return; }
+    let r256 = r as i64 * 256;
+    let outer = r256 + HALF_DIAGONAL;
+    let inner = (r256 - HALF_DIAGONAL).max(0);
+    let (_, by0, _, by1) = fb.bounds();
+    for py in (cy - r - 1).max(by0)..(cy + r + 1).min(by1) {
+        let dy = (py - cy) as i64 * 256 + 128;
+        let reach = outer * outer - dy * dy;
+        if reach <= 0 { continue; }
+        let half = reach.isqrt();
+        let from = cx + (-half - 128).div_euclid(256) as i32;
+        let to = cx + (half - 128).div_euclid(256) as i32 + 1;
+        let core = inner * inner - dy * dy;
+        let (solid_from, solid_to) = if core < 0 {
+            (to, to)
+        } else {
+            let half = core.isqrt();
+            (cx - (half + 128).div_euclid(256) as i32, cx + (half - 128).div_euclid(256) as i32 + 1)
+        };
+        edged_row(fb, py, (from, to), (solid_from, solid_to), c, |px| circle_coverage(px, py, cx, cy, r));
+    }
+}
+
+fn edged_row<C: Canvas>(
+    fb: &mut C,
+    py: i32,
+    (from, to): (i32, i32),
+    (solid_from, solid_to): (i32, i32),
+    c: Color,
+    coverage: impl Fn(i32) -> u8,
+) {
+    let (bx0, _, bx1, _) = fb.bounds();
+    let (from, to) = (from.max(bx0), to.min(bx1));
+    let (solid_from, solid_to) = if solid_to > solid_from {
+        (solid_from.clamp(from, to.max(from)), solid_to.clamp(from, to.max(from)))
+    } else {
+        (to, to)
+    };
+    for px in from..solid_from {
+        let cov = coverage(px);
+        if cov > 0 {
+            fb.blend_pixel(px as usize, py as usize, c.fade(cov));
+        }
+    }
+    if solid_to > solid_from {
+        fb.fill_row(solid_from as usize, py as usize, (solid_to - solid_from) as usize, c);
+    }
+    for px in solid_to.max(solid_from)..to {
+        let cov = coverage(px);
+        if cov > 0 {
+            fb.blend_pixel(px as usize, py as usize, c.fade(cov));
         }
     }
 }
 
+const HALF_DIAGONAL: i64 = 181;
+
 fn circle_coverage(px: i32, py: i32, cx: i32, cy: i32, r: i32) -> u8 {
     const SAMPLES: i32 = 4;
     const STEP: i64 = 256 / SAMPLES as i64;
-    const HALF_DIAGONAL: i64 = 181;
 
     let r256 = r as i64 * 256;
     let dx = (px - cx) as i64 * 256 + 128;
@@ -266,7 +322,6 @@ fn circle_coverage(px: i32, py: i32, cx: i32, cy: i32, r: i32) -> u8 {
     ((hit * 255) / (SAMPLES * SAMPLES) as u32) as u8
 }
 
-#[allow(dead_code)]
 pub fn draw_line<C: Canvas>(fb: &mut C, x0: i32, y0: i32, x1: i32, y1: i32, c: Color) {
     let dx = (x1 - x0).abs();
     let dy = -(y1 - y0).abs();
@@ -377,18 +432,22 @@ fn falloff(v: i32, start: i32, len: i32, spread: i32) -> u8 {
 
 pub fn radial_glow<C: Canvas>(fb: &mut C, cx: i32, cy: i32, r: i32, inner: Color, outer_alpha: u8) {
     if r <= 0 { return; }
-    let r64 = r as i64;
-    let r_sq = r64 * r64;
+    let r_sq = r as i64 * r as i64;
+    let fall = ((255i64 << 32) + r_sq - 1) / r_sq;
+    let mut alphas = [0u8; 256];
+    for (t, slot) in alphas.iter_mut().enumerate() {
+        *slot = (inner.a as u32 * (255 - t as u32) / 255 + outer_alpha as u32 * t as u32 / 255) as u8;
+    }
     let (bx0, by0, bx1, by1) = fb.bounds();
     for py in (cy - r).max(by0)..(cy + r).min(by1) {
-        for px in (cx - r).max(bx0)..(cx + r).min(bx1) {
+        let dy = (py - cy) as i64;
+        let reach = r_sq - dy * dy - 1;
+        if reach < 0 { continue; }
+        let half = reach.isqrt() as i32;
+        for px in (cx - half).max(bx0)..(cx + half + 1).min(bx1) {
             let dx = (px - cx) as i64;
-            let dy = (py - cy) as i64;
-            let d_sq = dx * dx + dy * dy;
-            if d_sq >= r_sq { continue; }
-            let t = ((d_sq * 255) / r_sq) as u32;
-            let alpha = (inner.a as u32 * (255 - t) / 255 + outer_alpha as u32 * t / 255) as u8;
-            fb.blend_pixel(px as usize, py as usize, inner.with_alpha(alpha));
+            let t = (((dx * dx + dy * dy) * fall) >> 32).min(255);
+            fb.blend_pixel(px as usize, py as usize, inner.with_alpha(alphas[t as usize]));
         }
     }
 }
