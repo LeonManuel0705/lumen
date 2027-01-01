@@ -4,16 +4,20 @@ use core::sync::atomic::Ordering;
 use crate::anim::{easing, Spring, Tween};
 use crate::apps::AppKind;
 use crate::arch::idt::TICKS;
+use crate::arch::rtc::Date;
 use crate::dawn::Dawn;
 use crate::display::{self, Frame};
 use crate::dock::{Dock, DockAction, SLOTS as DOCK_SLOTS};
+use crate::fireworks::Fireworks;
 use crate::gfx::{font_data, shapes, Canvas, Color, Damage, Rect};
 use crate::input::{Key, KeyBatch, KeyEvent, Mods, Snapshot};
+use crate::outdoors::{Moment, Outdoors};
 use crate::pack::{Packer, Unpacker};
 use crate::pager::Pager;
-use crate::sky::Sky;
+use crate::sky::{Backdrop, Sky};
 use crate::sound;
 use crate::theme;
+use crate::veil::Cover;
 use crate::widgets::{self, RollingClock};
 use crate::wm::{Pointer, WindowManager, SPACES};
 
@@ -29,10 +33,15 @@ enum ShellMode {
 const MAX_RIPPLES: usize = 8;
 const LOCK_KEY: Key = Key::Char('l');
 const MUTE_KEY: Key = Key::Char('t');
+const FIREWORKS_KEY: Key = Key::Char('f');
 const LOCK_SECONDS: f32 = 0.45;
 const TOP_BAR_LIFT: f32 = 22.0;
+const TOP_BAR_CORNER: i32 = 22;
+const CHROME_HIDES_FROM: f32 = 0.5;
 const HINT_FROM_BOTTOM: f32 = 138.0;
 const RIPPLE_LIFETIME: f32 = 0.95;
+const WRITING_LOCKED: f32 = 0.62;
+const WRITING_DESKTOP: f32 = 0.45;
 
 #[derive(Copy, Clone)]
 struct Ripple {
@@ -61,7 +70,7 @@ pub struct Scene {
     width: f32,
     height: f32,
     clock_phase: f32,
-    sky: Sky,
+    view: Backdrop,
     hour: u32,
     cursor_target_x: f32,
     cursor_target_y: f32,
@@ -83,6 +92,8 @@ pub struct Scene {
     windows: WindowManager,
     dock: Dock,
     pager: Pager,
+    fireworks: Fireworks,
+    outdoors: Outdoors,
     greeted: bool,
     remembered: Option<Vec<u8>>,
     lock_key_down: bool,
@@ -100,13 +111,17 @@ impl Scene {
         let mid_y = h * 0.5;
         let dock = Dock::new(width as i32, height as i32);
         theme::set_current_sky(sky);
-        theme::set_wall_ink(sky.palette().ink, true);
-        display::begin_baking(sky);
+        let view = theme::backdrop(sky);
+        theme::set_wall_ink(view.palette().ink, true);
+        display::begin_baking(view);
+        let bar = Self::top_bar_in(w);
+        let bar = Rect::from_size(bar.0, bar.1, bar.2, bar.3);
+        let outdoors = Outdoors::new((w, h), (bar, TOP_BAR_CORNER), dock.panel());
         Self {
             width: w,
             height: h,
             clock_phase: 0.0,
-            sky,
+            view,
             hour: 0,
             cursor_target_x: mid_x,
             cursor_target_y: mid_y,
@@ -128,6 +143,8 @@ impl Scene {
             windows: WindowManager::new(w, h, dock.tiles()),
             dock,
             pager: Pager::new(),
+            fireworks: Fireworks::new((w, h)),
+            outdoors,
             greeted: false,
             remembered,
             lock_key_down: false,
@@ -174,11 +191,12 @@ impl Scene {
             }
         }
         let wanted = theme::chosen_sky().unwrap_or(Sky::at_hour(self.hour));
-        if wanted != self.sky && !display::is_baking() {
-            self.sky = wanted;
+        let wanted_view = theme::backdrop(wanted);
+        if wanted_view != self.view && !display::is_baking() {
+            self.view = wanted_view;
             theme::set_current_sky(wanted);
-            theme::set_wall_ink(wanted.palette().ink, false);
-            display::begin_baking(wanted);
+            theme::set_wall_ink(wanted_view.palette().ink, false);
+            display::begin_baking(wanted_view);
         }
     }
 
@@ -283,9 +301,13 @@ impl Scene {
         self.top_clock.set(day_seconds);
         self.big_clock.set(day_seconds);
         self.windows.set_clock(day_seconds);
+        if self.mode != ShellMode::Waking {
+            self.fireworks.follow_clock(day_seconds);
+        }
     }
 
-    pub fn set_date(&mut self, bytes: &[u8]) {
+    pub fn set_date(&mut self, date: &Date, bytes: &[u8]) {
+        self.fireworks.set_date(date);
         let n = bytes.len().min(self.date_buf.len());
         if self.date_len != n || self.date_buf[..n] != bytes[..n] {
             self.date_dirty = true;
@@ -390,8 +412,8 @@ impl Scene {
         let Mods { shift, ctrl, alt } = event.mods;
         match event.key {
             LOCK_KEY => ctrl,
-            MUTE_KEY => alt,
-            Key::Char(c) if dock_key(c).is_some() => !shift && !ctrl && (!alt || space_key(c).is_some()),
+            MUTE_KEY | FIREWORKS_KEY => alt,
+            Key::Char(c) if dock_key(c).is_some() => !shift && (!alt || space_key(c).is_some()),
             Key::Left | Key::Right => ctrl && !alt && !shift,
             _ => false,
         }
@@ -410,6 +432,10 @@ impl Scene {
             if self.windows.is_overview() && self.steer_overview(event) {
                 continue;
             }
+            if event.text.is_some() && self.windows.is_writing() {
+                rest.push(*event);
+                continue;
+            }
             match event.key {
                 Key::Space | Key::Tab if event.mods.alt => self.windows.toggle_overview(),
                 Key::Escape => self.windows.close_focused(),
@@ -422,6 +448,7 @@ impl Scene {
                 Key::Char('m') if event.mods.ctrl => self.windows.minimize_focused(),
                 Key::Char('m') if event.mods.alt && event.mods.shift => self.windows.minimize_others(),
                 Key::Char('d') if event.mods.alt => self.windows.toggle_desktop(),
+                FIREWORKS_KEY if event.mods.alt => self.fireworks.salute(),
                 MUTE_KEY if event.mods.alt => {
                     theme::toggle_mute();
                     sound::chime(8);
@@ -504,6 +531,7 @@ impl Scene {
             self.dawn.update(dt);
             self.eager |= click || input.keys.iter().any(|e| e.pressed);
         } else if self.mode == ShellMode::Locked {
+            self.outdoors.hum();
             if click {
                 self.spawn_ripple(cursor.0, cursor.1);
             }
@@ -512,6 +540,7 @@ impl Scene {
                 self.begin_unlock();
             }
         } else {
+            self.outdoors.hum();
             if click {
                 self.spawn_ripple(cursor.0, cursor.1);
             }
@@ -538,6 +567,9 @@ impl Scene {
                 self.handle_shortcuts(&input.keys)
             };
             let pointer = Pointer { at: cursor, clicked: click && !taken, held, wheel: input.wheel, covered };
+            if pointer.clicked && self.fireworks.is_festive() && !self.windows.is_under(cursor) {
+                self.fireworks.launch_at(cursor.0, cursor.1);
+            }
             self.windows.update(dt, &pointer, &for_apps);
             self.update_pager();
             while let Some(kind) = self.windows.take_poured() {
@@ -579,6 +611,17 @@ impl Scene {
         }
         self.top_clock.update(dt);
         self.big_clock.update(dt);
+        if self.mode != ShellMode::Waking {
+            let height = easing::lerp(WRITING_LOCKED, WRITING_DESKTOP, self.chrome_t());
+            self.fireworks.update(dt, (self.width * 0.5, self.height * height), self.chrome_t());
+            let moment = Moment {
+                cursor,
+                is_stirred: !input.is_idle(),
+                is_desktop: self.mode == ShellMode::Desktop,
+                is_celebrating: self.fireworks.is_celebrating(),
+            };
+            self.outdoors.update(dt, &moment, &mut self.windows);
+        }
 
         for r in self.ripples.iter_mut() {
             if !r.alive { continue; }
@@ -610,6 +653,8 @@ impl Scene {
             ));
         }
 
+        self.outdoors.damage(&mut self.damage);
+        self.fireworks.damage(&mut self.damage);
         match self.mode {
             ShellMode::Waking if self.dawn.has_room() => self.damage_lock(true),
             ShellMode::Waking => {}
@@ -632,10 +677,26 @@ impl Scene {
     }
 
     fn top_bar_rect(&self) -> (i32, i32, i32, i32) {
-        let w = self.width as i32;
-        let bar_w = (self.width * 0.32) as i32;
+        Self::top_bar_in(self.width)
+    }
+
+    fn top_bar_in(width: f32) -> (i32, i32, i32, i32) {
+        let bar_w = (width * 0.32) as i32;
         let bar_h = 56;
-        ((w - bar_w) / 2, 18, bar_w, bar_h)
+        ((width as i32 - bar_w) / 2, 18, bar_w, bar_h)
+    }
+
+    pub fn draw_veil(&self) {
+        let mut covers = Vec::new();
+        if self.outdoors.is_falling() && self.shows_desktop() {
+            self.windows.covers_into(&mut covers);
+            self.dock.covers_into(&mut covers);
+            if self.chrome_t() > CHROME_HIDES_FROM {
+                let (x, y, w, h) = self.top_bar_rect();
+                covers.push(Cover { area: Rect::from_size(x, y - self.top_bar_lift(), w, h), corner: TOP_BAR_CORNER });
+            }
+        }
+        display::veil(&covers, |veil| self.outdoors.draw_falling(veil));
     }
 
 
@@ -662,9 +723,10 @@ impl Scene {
             .union(&shapes::shadow_bounds(bx, by - bar_lift, bw, bh))
             .intersects(&clip)
         {
-            shapes::drop_shadow(frame, bx, by - bar_lift, bw, bh, 22, alpha(255));
-            frame.glass_fill(bx, by - bar_lift, bw, bh, 22, Color::LUMEN_CARD.with_alpha(130), alpha(255));
-            shapes::glass_highlights(frame, bx, by - bar_lift, bw, bh, 22, alpha(255));
+            shapes::drop_shadow(frame, bx, by - bar_lift, bw, bh, TOP_BAR_CORNER, alpha(255));
+            frame.glass_fill(bx, by - bar_lift, bw, bh, TOP_BAR_CORNER, Color::LUMEN_CARD.with_alpha(130), alpha(255));
+            shapes::glass_highlights(frame, bx, by - bar_lift, bw, bh, TOP_BAR_CORNER, alpha(255));
+            self.outdoors.draw_on_bar(frame, bar_lift, alpha(255));
         }
     }
 
@@ -708,17 +770,21 @@ impl Scene {
             }
         }
 
-        let hint_alpha = master * (150.0 + 80.0 * pulse);
+        let hint_alpha = master * (150.0 + 80.0 * pulse) * (1.0 - self.fireworks.greeting());
         widgets::text_tinted(fb, &font_data::FONT_UI, "Leertaste oder Klick zum Entsperren", cx, hint_y, ink.with_alpha(hint_alpha as u8));
     }
 
     pub fn draw(&self, fb: &mut Frame) {
         let desktop = self.shows_desktop();
+        self.outdoors.draw_sky(fb);
+        self.fireworks.draw_sky(fb);
         if desktop {
             self.windows.draw(fb);
         }
         self.draw_chrome(fb);
         self.dock.draw_panel(fb);
+        let (panel_y, panel_alpha) = self.dock.panel_shown();
+        self.outdoors.draw_on_dock(fb, panel_y, panel_alpha);
         if desktop {
             self.windows.draw_pouring(fb, self.dock.panel_top());
         }
@@ -747,6 +813,7 @@ impl Scene {
         if self.mode != ShellMode::Desktop {
             self.draw_lock(fb);
         }
+        self.fireworks.draw_writing(fb);
 
         let (cx, cy) = self.cursor_at();
         let mut size = 1.0;

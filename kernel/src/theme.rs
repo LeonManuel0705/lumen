@@ -1,8 +1,9 @@
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 
 use crate::gfx::Color;
+use crate::outdoors::Weather;
 use crate::pack::{Packer, Unpacker};
-use crate::sky::Sky;
+use crate::sky::{Backdrop, Sky};
 
 pub const AMBER: Color = Color::LUMEN_ACCENT;
 pub const NORMAL_TEMPO: f32 = 1.0;
@@ -14,6 +15,7 @@ pub const NORMAL_VOLUME: f32 = 0.6;
 const EASE_SHARE: i32 = 6;
 const TEMPO_EASE: f32 = 0.12;
 const AUTOMATIC: u8 = u8::MAX;
+const INDOORS: u8 = u8::MAX;
 
 struct EasedColor {
     now: AtomicU32,
@@ -66,6 +68,7 @@ static SECONDS: AtomicBool = AtomicBool::new(true);
 static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
 static SKY: AtomicU8 = AtomicU8::new(AUTOMATIC);
 static CURRENT_SKY: AtomicU8 = AtomicU8::new(0);
+static WEATHER: AtomicU8 = AtomicU8::new(INDOORS);
 
 const fn pack_color(c: Color) -> u32 {
     (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
@@ -182,6 +185,19 @@ pub fn set_current_sky(sky: Sky) {
     CURRENT_SKY.store(index as u8, Relaxed);
 }
 
+pub fn weather() -> Option<Weather> {
+    Weather::ALL.get(WEATHER.load(Relaxed) as usize).copied()
+}
+
+pub fn set_weather(weather: Option<Weather>) {
+    let index = weather.and_then(|weather| Weather::ALL.iter().position(|w| *w == weather));
+    WEATHER.store(index.map_or(INDOORS, |i| i as u8), Relaxed);
+}
+
+pub fn backdrop(sky: Sky) -> Backdrop {
+    Backdrop { sky, weather: weather().unwrap_or(Weather::Sun) }
+}
+
 pub fn pack(into: &mut Packer) {
     into.word(pack_color(accent_goal()));
     for level in [&TEMPO_GOAL, &BOUNCE, &VOLUME, &VOLUME_BEFORE_MUTE] {
@@ -190,6 +206,7 @@ pub fn pack(into: &mut Packer) {
     into.flag(seconds());
     into.flag(twelve_hour());
     into.byte(SKY.load(Relaxed));
+    into.byte(WEATHER.load(Relaxed));
 }
 
 pub fn unpack(from: &mut Unpacker) -> Option<()> {
@@ -197,6 +214,7 @@ pub fn unpack(from: &mut Unpacker) -> Option<()> {
     let tempo = from.real(SLOWEST_TEMPO, FASTEST_TEMPO)?;
     let [bounce, volume, before_mute] = [from.real(0.0, 1.0)?, from.real(0.0, 1.0)?, from.real(0.0, 1.0)?];
     let (seconds, twelve_hour, sky) = (from.flag()?, from.flag()?, from.byte()?);
+    let weather = from.byte().unwrap_or(INDOORS);
 
     set_accent(accent);
     ACCENT.now.store(pack_color(accent), Relaxed);
@@ -208,5 +226,6 @@ pub fn unpack(from: &mut Unpacker) -> Option<()> {
     set_seconds(seconds);
     set_twelve_hour(twelve_hour);
     SKY.store(sky, Relaxed);
+    WEATHER.store(weather, Relaxed);
     Some(())
 }

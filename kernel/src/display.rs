@@ -8,7 +8,8 @@ use crate::anim::easing;
 use crate::arch;
 use crate::gfx::framebuffer::decode;
 use crate::gfx::{blur, shapes, Canvas, Color, Damage, Framebuffer, Rect, Surface};
-use crate::sky::Sky;
+use crate::sky::Backdrop;
+use crate::veil::{Cover, Veil};
 
 const GLASS_RADIUS: usize = 16;
 const GLASS_PASSES: usize = 2;
@@ -33,6 +34,7 @@ struct Display {
     planes: Vec<GlassPlane>,
     glass_boost: u8,
     oven: Option<Oven>,
+    trail: Vec<Rect>,
 }
 
 #[derive(Copy, Clone)]
@@ -52,7 +54,7 @@ pub struct Iris {
 }
 
 struct Oven {
-    sky: Sky,
+    view: Backdrop,
     slices: usize,
     iris: Option<Iris>,
     background: Vec<u8>,
@@ -62,13 +64,13 @@ struct Oven {
 }
 
 impl Oven {
-    fn new(sky: Sky, len: usize) -> Self {
+    fn new(view: Backdrop, len: usize) -> Self {
         let planes = GLASS_ALPHAS
             .iter()
             .map(|alpha| GlassPlane { tint: Color::LUMEN_CARD.with_alpha(*alpha), pixels: vec![0; len] })
             .collect();
         Self {
-            sky,
+            view,
             slices: 0,
             iris: None,
             background: vec![0; len],
@@ -95,7 +97,7 @@ impl Oven {
                 let mut fb = Framebuffer::from_raw(&mut self.background, info);
                 let end = (row + PAINT_ROWS).min(fb.height());
                 fb.set_clip(Rect::new(0, row as i32, info.width as i32, end as i32));
-                self.sky.draw(&mut fb);
+                self.view.draw(&mut fb);
                 if end < fb.height() {
                     Stage::Paint(end)
                 } else {
@@ -126,7 +128,7 @@ impl Oven {
                 let rows = self.blurred.len() / stride.max(1);
                 let (from, to) = (rows * part / TINT_PARTS * stride, rows * (part + 1) / TINT_PARTS * stride);
                 let plane = &mut self.planes[index];
-                let tint = boosted(plane.tint, self.sky.palette().glass_boost);
+                let tint = boosted(plane.tint, self.view.palette().glass_boost);
                 TintTable::new(tint, info.pixel_format).apply(
                     &self.blurred[from..to],
                     &mut plane.pixels[from..to],
@@ -446,6 +448,7 @@ pub fn init(fb: &'static mut BootFb) {
         planes: Vec::new(),
         glass_boost: 0,
         oven: None,
+        trail: Vec::new(),
     });
     crate::serial_println!(
         "[display] {} KiB of buffers on the heap ({} bytes per frame)",
@@ -510,9 +513,9 @@ pub fn verify<F: Fn(&mut Frame)>(f: F) -> Option<(usize, usize)> {
     None
 }
 
-pub fn begin_baking(sky: Sky) {
+pub fn begin_baking(view: Backdrop) {
     if let Some(display) = DISPLAY.lock().as_mut() {
-        display.oven = Some(Oven::new(sky, display.back.len()));
+        display.oven = Some(Oven::new(view, display.back.len()));
     }
 }
 
@@ -545,7 +548,7 @@ pub fn keep_baking(spark: (i32, i32)) -> Option<Rect> {
         oven.stage = Stage::Reveal(frame + 1);
         if frame + 1 == IRIS_FRAMES {
             if let Some(oven) = display.oven.take() {
-                display.glass_boost = oven.sky.palette().glass_boost;
+                display.glass_boost = oven.view.palette().glass_boost;
                 display.background = oven.background;
                 display.blurred = oven.blurred;
                 display.planes = oven.planes;
@@ -568,7 +571,7 @@ pub fn keep_baking(spark: (i32, i32)) -> Option<Rect> {
         oven.stage = Stage::Reveal(frame + 1);
         Some(Rect::new(0, from as i32, info.width as i32, to as i32))
     } else {
-        display.glass_boost = oven.sky.palette().glass_boost;
+        display.glass_boost = oven.view.palette().glass_boost;
         display.oven = None;
         Some(Rect::new(0, 0, info.width as i32, rows as i32))
     }
@@ -624,4 +627,23 @@ pub fn render<F: Fn(&mut Frame)>(damage: &Damage, f: F) {
             core::ptr::copy_nonoverlapping(display.back.as_ptr().add(run.start), display.front.add(run.start), run.len());
         });
     }
+}
+
+pub fn veil(covers: &[Cover], draw: impl FnOnce(&mut Veil)) {
+    let mut guard = DISPLAY.lock();
+    let Some(display) = guard.as_mut() else { return };
+    let mut veil = Veil::over(display.front, &display.back, display.info, covers, &mut display.trail);
+    veil.lift();
+    draw(&mut veil);
+}
+
+pub fn verify_front() -> Option<(usize, usize)> {
+    veil(&[], |_| {});
+    let guard = DISPLAY.lock();
+    let display = guard.as_ref()?;
+    let bpp = display.info.bytes_per_pixel.max(1);
+    let stride = display.info.stride * bpp;
+    let front = unsafe { core::slice::from_raw_parts(display.front, display.back.len()) };
+    let at = front.iter().zip(&display.back).position(|(shown, meant)| shown != meant)?;
+    Some(((at % stride) / bpp, at / stride))
 }

@@ -22,9 +22,12 @@ pub struct Font {
     pub digit_advance: i16,
 }
 
+const EURO_CODE: usize = 0x80;
+
 impl Font {
     pub fn glyph(&self, c: char) -> Option<&GlyphMeta> {
-        self.glyphs.get((c as usize).checked_sub(self.first_char as usize)?)
+        let code = if c == '€' { EURO_CODE } else { c as usize };
+        self.glyphs.get(code.checked_sub(self.first_char as usize)?)
     }
 }
 

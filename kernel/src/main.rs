@@ -12,10 +12,12 @@ mod datefmt;
 mod dawn;
 mod display;
 mod dock;
+mod fireworks;
 mod gfx;
 mod input;
 mod keepsake;
 mod mem;
+mod outdoors;
 mod pack;
 mod pager;
 mod rng;
@@ -24,6 +26,7 @@ mod serial;
 mod sky;
 mod sound;
 mod theme;
+mod veil;
 mod widgets;
 mod wm;
 
@@ -38,6 +41,10 @@ use crate::input::Snapshot;
 use crate::keepsake::Keepsake;
 use crate::pack::{Packer, Unpacker};
 use crate::scene::Scene;
+
+const APPS_BEFORE_COUNTING: u8 = 7;
+const AFTER_MIDNIGHT: u32 = 5;
+const RESYNC_SECONDS: u64 = 10;
 
 static BOOT_CONFIG: BootloaderConfig = {
     let mut config = BootloaderConfig::new_default();
@@ -100,15 +107,20 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
     let (width, height) = display::dimensions().unwrap_or((1280, 720));
     let mut keepsake = Keepsake::open();
     let desktop = keepsake.recall().and_then(|memory| {
-        let mut memory = Unpacker::new(&memory);
-        theme::unpack(&mut Unpacker::new(memory.parcel()?))?;
-        memory.parcel().map(<[u8]>::to_vec)
+        let mut parcels = Unpacker::new(&memory.content);
+        theme::unpack(&mut Unpacker::new(parcels.parcel()?))?;
+        let mut desktop = Packer::default();
+        if !memory.counts_apps {
+            desktop.byte(APPS_BEFORE_COUNTING);
+        }
+        desktop.bytes(parcels.parcel()?);
+        Some(desktop.finish())
     });
     let first_sky = theme::chosen_sky().unwrap_or(sky::Sky::at_hour(day_base / 3600));
     sound::init(width);
     let mut scene = Scene::new(width, height, first_sky, desktop);
     scene.set_clock(day_base);
-    scene.set_date(&date_buf[..date_len]);
+    scene.set_date(&boot_date, &date_buf[..date_len]);
     scene.repaint_everything();
     let mut previous_damage = gfx::Damage::new(width as i32, height as i32);
 
@@ -142,7 +154,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             late_frames += 1;
         }
 
-        if now - last_sync >= 300 * arch::TICK_HZ as u64 {
+        if now - last_sync >= RESYNC_SECONDS * arch::TICK_HZ as u64 {
             last_sync = now;
             let t = arch::rtc::read();
             let rtc_day = day_seconds(&t);
@@ -164,7 +176,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             }
         }
         let shown = (day_base + ticks_to_secs(now - tick_origin) as u32) % 86_400;
-        if shown < last_shown {
+        if shown < last_shown || (shown == AFTER_MIDNIGHT && shown != last_shown) {
             refresh_date(&mut scene, &mut date_buf);
         }
         last_shown = shown;
@@ -204,6 +216,7 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
         if !repaint.is_empty() {
             display::render(&repaint, |fb| scene.draw(fb));
         }
+        scene.draw_veil();
         let frame_cycles = arch::cycles() - frame_start;
         busy_cycles += frame_cycles;
         peak_cycles = peak_cycles.max(frame_cycles);
@@ -213,6 +226,10 @@ fn kernel_main(boot_info: &'static mut BootInfo) -> ! {
             if let Some((x, y)) = display::verify(|fb| scene.draw(fb)) {
                 serial_println!("[lumen] stale pixel at {},{}: damage missed a region", x, y);
             }
+            if let Some((x, y)) = display::verify_front() {
+                serial_println!("[lumen] stale pixel on the screen at {},{}: the veil left something behind", x, y);
+            }
+            scene.draw_veil();
             if let Some((app, x, y)) = scene.stale_ink() {
                 serial_println!("[lumen] stale pixel inside {} at {},{}: the app did not claim it", app, x, y);
             }
@@ -255,7 +272,7 @@ fn wait_for_tick_after(seen: u64) {
 fn refresh_date(scene: &mut Scene, buf: &mut [u8; 48]) {
     let d = arch::rtc::read_date();
     let n = datefmt::format_german(&d, buf);
-    scene.set_date(&buf[..n]);
+    scene.set_date(&d, &buf[..n]);
 }
 
 fn day_seconds(t: &arch::rtc::Time) -> u32 {

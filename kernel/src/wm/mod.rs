@@ -13,9 +13,11 @@ use crate::display::Frame;
 use crate::gfx::{Canvas, Damage, Patches, Rect};
 use crate::dock::{Dock, SLOTS};
 use crate::input::KeyBatch;
+use crate::outdoors::{Clump, Roofs, Touch};
 use crate::pack::{Packer, Unpacker};
 use crate::sound;
 use crate::theme;
+use crate::veil::Cover;
 
 pub use spaces::SPACES;
 
@@ -80,6 +82,8 @@ pub struct WindowManager {
     tiles: [[f32; 4]; SLOTS],
     poured: Vec<AppKind>,
     kept: [Kept; SLOTS],
+    shed: Vec<Clump>,
+    roofs: Vec<(usize, Rect)>,
 }
 
 impl WindowManager {
@@ -100,6 +104,8 @@ impl WindowManager {
             tiles,
             poured: Vec::new(),
             kept: [const { Kept { by: 0, state: Vec::new() } }; SLOTS],
+            shed: Vec::new(),
+            roofs: Vec::new(),
         }
     }
 
@@ -115,6 +121,14 @@ impl WindowManager {
 
     pub fn focused_kind(&self) -> Option<AppKind> {
         self.windows.iter().rev().find(|w| w.is_present()).map(|w| w.kind)
+    }
+
+    pub fn is_under(&self, (px, py): (f32, f32)) -> bool {
+        self.is_overview() || self.windows.iter().any(|w| w.is_present() && w.contains(px, py))
+    }
+
+    pub fn is_writing(&self) -> bool {
+        !self.is_overview() && self.windows.iter().rev().find(|w| w.is_present()).is_some_and(|w| w.app.takes_text())
     }
 
     pub fn drop_drag(&mut self) {
@@ -190,6 +204,7 @@ impl WindowManager {
     }
 
     pub fn pack(&self, into: &mut Packer) {
+        into.byte(SLOTS as u8);
         for slot in 0..SLOTS {
             into.parcel(&self.state_of(Dock::app(slot)));
         }
@@ -200,8 +215,11 @@ impl WindowManager {
     }
 
     pub fn unpack(&mut self, from: &mut Unpacker, delay: f32, stagger: f32) -> Option<()> {
-        for kept in self.kept.iter_mut() {
-            kept.state = from.parcel()?.to_vec();
+        for slot in 0..from.byte()? as usize {
+            let state = from.parcel()?;
+            if let Some(kept) = self.kept.get_mut(slot) {
+                kept.state = state.to_vec();
+            }
         }
         let current = (from.byte()? as usize).min(SPACES - 1);
         self.spaces.appear_at(current);
@@ -535,6 +553,7 @@ impl WindowManager {
             if win.animate(dt, focused, Some(win.id) == dragging_id) {
                 self.poured.push(win.kind);
             }
+            win.shake(real_dt, |clump| self.shed.push(clump));
             if win.is_leaving() {
                 continue;
             }
@@ -551,6 +570,7 @@ impl WindowManager {
                 clicked: pointer.clicked && pressing,
                 held: pressing && (pointer.held || pointer.clicked),
                 hovering,
+                focused,
                 wheel: if hovering { pointer.wheel } else { 0 },
                 keys: if focused { keys } else { &KeyBatch::EMPTY },
             };
@@ -561,6 +581,8 @@ impl WindowManager {
             self.pressing = None;
         }
         self.drop_where(|w| w.is_gone());
+        self.roofs.clear();
+        self.roofs.extend(self.windows.iter().enumerate().rev().filter_map(|(i, w)| Some((i, w.roof()?))));
     }
 
     pub fn settle(&mut self) {
@@ -593,8 +615,17 @@ impl WindowManager {
             if !damage.is_empty() {
                 into.add(damage);
             }
+            let snow = win.take_snow_damage();
+            if !snow.is_empty() {
+                into.add(snow);
+            }
         }
         self.ghost.damage(into);
+    }
+
+    pub fn covers_into(&self, into: &mut Vec<Cover>) {
+        let screen = self.screen_rect();
+        into.extend(self.windows.iter().filter_map(|w| w.cover()).filter(|cover| cover.area.intersects(&screen)));
     }
 
     pub fn draw(&self, frame: &mut Frame) {
@@ -631,5 +662,36 @@ impl WindowManager {
         for win in &self.windows {
             win.draw_pouring(frame, from_y);
         }
+    }
+}
+
+impl Roofs for WindowManager {
+    fn catch(&mut self, x: f32, span: (f32, f32), amount: i32) -> Option<f32> {
+        for (i, roof) in &self.roofs {
+            match self.windows[*i].catch(*roof, x, span, amount) {
+                Touch::Landed(y) => return Some(y),
+                Touch::Hidden => return None,
+                Touch::Missed => {}
+            }
+        }
+        None
+    }
+
+    fn thaw(&mut self, (beat, beats): (u32, u32), thaw: i32) {
+        for win in self.windows.iter_mut().filter(|w| w.id % beats == beat) {
+            win.thaw(thaw);
+        }
+    }
+
+    fn brush(&mut self, at: (f32, f32), velocity: (f32, f32)) {
+        for (i, roof) in &self.roofs {
+            if self.windows[*i].sweep(*roof, at, velocity, |clump| self.shed.push(clump)) {
+                break;
+            }
+        }
+    }
+
+    fn take_shed(&mut self) -> Vec<Clump> {
+        core::mem::take(&mut self.shed)
     }
 }

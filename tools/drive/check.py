@@ -9,16 +9,18 @@ from concurrent.futures import ThreadPoolExecutor
 
 from lumen import Lumen, build
 
-APPS = ["1", "2", "3", "4", "5", "6", "7"]
+APPS = ["1", "2", "3", "4", "5", "6", "7", "8"]
 ARROWS = ["left", "right", "up", "down"]
 CHORDS = (
     [f"{mods}-{arrow}" for mods in ("alt", "alt-shift", "ctrl-alt", "ctrl-shift") for arrow in ARROWS]
-    + [f"alt-{key}" for key in ("b", "c", "d", "e", "g", "h", "r", "s", "t", "u", "x", "ret")]
+    + [f"alt-{key}" for key in ("b", "c", "d", "e", "f", "g", "h", "r", "s", "t", "u", "x", "ret")]
     + [f"alt-shift-{key}" for key in ("b", "c", "h", "m", "r", "v", "ret")]
     + ["ctrl-w", "ctrl-m", "ctrl-shift-m", "ctrl-alt-m", "ctrl-alt-w", "ctrl-shift-w", "ctrl-l", "tab", "shift-tab", "esc"]
     + ["ctrl-left", "ctrl-right", "alt-spc", "alt-tab"] + [f"{mods}-{space}" for mods in ("alt", "alt-shift") for space in "123"]
+    + [f"ctrl-{app}" for app in APPS] + [f"ctrl-{key}" for key in ("a", "c", "v", "x", "z", "backspace")]
+    + ["delete", "home", "end", "shift-up", "shift-down", "shift-left", "shift-right", "shift-home", "ret", "backspace"]
 )
-LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", *ARROWS]
+LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", "ret", "slash", "minus", *ARROWS]
 AUDIBLE = 300
 KEYS = APPS * 3 + LETTERS + CHORDS
 
@@ -194,10 +196,54 @@ def weather(vm):
         vm.shot(kind)
 
 
+def outdoors(vm):
+    vm.key("ctrl-shift-w", rest=0.8)
+    vm.key("1", rest=0.6)
+    vm.key("6", rest=0.8)
+    vm.key("d", rest=0.3)
+    for _ in range(4):
+        if "[outdoors] snow" in vm.serial():
+            break
+        vm.key("spc", rest=0.3)
+    vm.key("ctrl-w", rest=0.5)
+    vm.key("alt-c", rest=0.5)
+    vm.move(1100, 500, rest=32.0)
+    vm.shot("snowed-in")
+    vm.move(420, 176, steps=4, rest=0.0)
+    vm.move(700, 178, steps=9, rest=0.1)
+    vm.move(640, 196)
+    vm.press()
+    for x in (820, 480, 760):
+        vm.move(x, 220, steps=4, rest=0.0)
+    vm.shot("shaken")
+    for x in range(760, 500, -9):
+        vm.move(x, 220, rest=0.0)
+        time.sleep(0.016)
+    vm.release(rest=0.5)
+    vm.key("alt-ret", rest=5.0)
+    vm.key("alt-r", rest=1.0)
+    vm.key("ctrl-shift-left", rest=0.4)
+    vm.key("alt-spc", rest=0.8)
+    vm.key("alt-spc", rest=0.5)
+    vm.key("alt-2", rest=0.7)
+    vm.key("6", rest=0.7)
+    vm.key("spc", rest=2.5)
+    vm.key("alt-1", rest=0.8)
+    vm.key("ctrl-l", rest=1.5)
+    vm.shot("storm-locked")
+    vm.unlock()
+    vm.key("6", rest=0.8)
+    for _ in range(2):
+        vm.key("spc", rest=2.0)
+    vm.key("ctrl-m", rest=0.8)
+    vm.key("6", rest=0.8)
+    vm.key("d", rest=2.0)
+
+
 def crowd(vm):
     vm.move(640, 40)
-    for app in ("1", "2", "3", "4", "6", "7", "5"):
-        vm.key(app, rest=0.5)
+    for app in ("1", "2", "3", "4", "6", "7", "8", "5"):
+        vm.key(f"ctrl-{app}", rest=0.5)
         vm.key("alt-ret", rest=0.4)
         for _ in range(3):
             vm.key("ctrl-shift-down", rest=0.1)
@@ -254,6 +300,41 @@ def tones(vm):
     vm.key("ctrl-w", rest=0.6)
 
 
+def notes(vm):
+    vm.key("ctrl-shift-w", rest=0.8)
+    vm.key("ctrl-8", rest=0.8)
+    vm.key("alt-c", rest=0.8)
+    seen = len(vm.serial())
+    vm.write("Morgen um 8:\n- 12 Eier\n- Mehl\n\nDanach alle Fenster putzen und den Baum abbauen", pause=0.06)
+    time.sleep(0.6)
+    if " opened (" in vm.serial()[seen:]:
+        return "a number in the text launched an app"
+    vm.shot("notes")
+    vm.move(462, 263)
+    vm.click(rest=0.4)
+    vm.key("ctrl-shift-left", rest=0.1)
+    vm.key("ctrl-shift-left", rest=0.6)
+    for key in ("up", "home", "shift-end", "ctrl-c", "end", "ret", "ctrl-v", "ctrl-z", "ctrl-shift-z", "ctrl-backspace"):
+        vm.key(key, rest=0.12)
+    vm.move(480, 235)
+    vm.press()
+    vm.move(640, 330, steps=8)
+    vm.release()
+    vm.key("backspace", rest=0.7)
+    vm.key("ctrl-z", rest=0.4)
+    for _ in range(12):
+        vm.key("ret", rest=0.04)
+    vm.wheel(2, rest=0.4)
+    vm.shot("notes-scrolled")
+    vm.key("ctrl-m", rest=0.8)
+    vm.key("8", rest=0.8)
+    vm.key("ctrl-w", rest=0.6)
+    vm.key("8", rest=1.2)
+    vm.key("ctrl-a", rest=0.1)
+    vm.key("delete", rest=0.8)
+    vm.key("ctrl-w", rest=0.6)
+
+
 def lock(vm):
     vm.key("1", rest=0.8)
     vm.move(640, 235)
@@ -270,7 +351,8 @@ def lock(vm):
 
 TOURS = {
     "windows": [windows, throws, spaces, overview, genie, lock],
-    "apps": [clock, ball, sound, tones, colours, sketch, skies, weather, crowd],
+    "apps": [clock, ball, sound, tones, notes, colours, sketch, skies, weather, crowd],
+    "weather outside": [outdoors],
 }
 
 
@@ -279,10 +361,12 @@ EVIDENCE = {
     throws: ("snapped",),
     genie: ("minimized", "restored", "closing"),
     tones: ("opened", "minimized", "restored", "closing"),
+    notes: ("opened", "minimized", "restored", "closing"),
     colours: ("opened",),
     sketch: ("opened",),
     skies: ("opened",),
     weather: ("opened",),
+    outdoors: ("[outdoors] snow", "[outdoors] storm", "[outdoors] sun", "[outdoors] rain", "[outdoors] left alone"),
     crowd: ("opened", "minimized", "restored", "closing"),
     lock: ("dropped", "[shell] locking", "[shell] unlocking"),
 }
@@ -352,13 +436,16 @@ def leave_things(vm, left):
     vm.key("ctrl-w", rest=0.6)
     vm.key("alt-2", rest=0.8)
     vm.key("4", rest=0.8)
-    vm.key("alt-ret", rest=0.8)
-    vm.move(300, 300)
+    vm.key("8", rest=0.8)
+    vm.key("alt-g", rest=0.8)
+    vm.write("- Für später\nMerk dir das", pause=0.06)
+    time.sleep(0.5)
+    vm.move(200, 300)
     vm.press()
-    vm.move(800, 420, steps=20)
+    vm.move(500, 420, steps=20)
     vm.release()
     vm.key("right", rest=0.2)
-    vm.move(1200, 40, rest=3.0)
+    vm.move(1200, 40, rest=5.0)
     left.append(below_the_clock(vm.shot("remembered")))
     if "[keepsake] saved" not in vm.serial():
         return "nothing was saved"
@@ -369,6 +456,34 @@ def find_things(vm, left):
     vm.move(1200, 40, rest=2.0)
     if below_the_clock(vm.shot("recalled")) not in left:
         return "the desktop came back different"
+    vm.key("6", rest=0.6)
+    vm.key("spc", rest=0.2)
+    vm.key("d", rest=5.0)
+    if "[outdoors] rain" not in vm.serial():
+        return "the rain did not come outside"
+
+
+def find_rain(vm, _):
+    vm.unlock()
+    if "[outdoors] rain" not in vm.serial():
+        return "the rain was forgotten"
+
+
+def midnight(vm):
+    vm.key("alt-f", rest=0.2)
+    vm.unlock()
+    vm.move(1180, 480, rest=0.1)
+    vm.click(rest=0.3)
+    vm.key("alt-f", rest=0.6)
+    vm.wait_for(lambda: "[fireworks] welcome to 2027" in vm.serial(), 15)
+    vm.shot("midnight")
+    vm.key("ctrl-l", rest=2.2)
+    vm.shot("new-year")
+    vm.unlock()
+    vm.key("alt-spc", rest=0.8)
+    vm.key("alt-spc", rest=0.6)
+    vm.key("alt-2", rest=6.0)
+    vm.shot("shells")
 
 
 def remembers(shots):
@@ -377,7 +492,11 @@ def remembers(shots):
         left = []
         return all(
             drive(name, lambda vm: stage(vm, left), shots, memory=memory)
-            for name, stage in (("leaving the desktop", leave_things), ("finding it again", find_things))
+            for name, stage in (
+                ("leaving the desktop", leave_things),
+                ("finding it again", find_things),
+                ("finding the rain again", find_rain),
+            )
         )
 
 
@@ -389,8 +508,8 @@ def run(name, play, shots):
         )
 
 
-def drive(name, play, shots, recording=None, memory=None):
-    with Lumen(shots, recording=recording, memory=memory) as vm:
+def drive(name, play, shots, recording=None, memory=None, clock="localtime"):
+    with Lumen(shots, clock=clock, recording=recording, memory=memory) as vm:
         vm.boot()
         if "self-test runs" not in vm.serial():
             print("note: this image was built without the compositor self-test")
@@ -417,6 +536,7 @@ def guided(shots):
             for name, stages in TOURS.items()
         ]
         walks.append(pool.submit(remembers, shots))
+        walks.append(pool.submit(drive, "New Year", midnight, shots, clock="2026-12-31T23:59:46"))
         return all([walk.result() for walk in walks])
 
 

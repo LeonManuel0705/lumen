@@ -6,7 +6,7 @@ the whole compositor runs on bare metal with no standard library underneath it.
 
 Lumen boots on `x86_64`, talks directly to the hardware, and draws its own interface into
 a linear framebuffer. There is no libc, no allocator from a crate registry doing the heavy
-lifting, and no graphics stack. Roughly 13,000 lines of `no_std` Rust sit between the
+lifting, and no graphics stack. Roughly 14,000 lines of `no_std` Rust sit between the
 bootloader handoff and the pixels.
 
 ## Why build this
@@ -55,7 +55,7 @@ latency all become kernel concerns.
   carried through the drawing primitives so they narrow their loops to it instead of
   drawing pixels that will be thrown away, and a self-test that catches a region somebody
   forgot to claim
-* A dock with seven icons drawn from the same primitives, each authored in a fixed design
+* A dock with eight icons drawn from the same primitives, each authored in a fixed design
   cell so a tile can be 52 or 80 pixels without redrawing the artwork. The row swells
   under the cursor, a launch throws the icon into a ballistic bounce whose landing drives
   the squash, and a pill under an icon exists only while its window does
@@ -68,6 +68,27 @@ latency all become kernel concerns.
   top, so changing it never stalls the desktop
 * The first sky is baked the same way behind a glowing ember, whose light is the progress bar,
   so the machine is already animating while it still boots
+
+**Weather outside**
+
+* Whatever Wetter shows can come out onto the desktop. Clouds pull in over the wallpaper, each
+  time of day in its own colour, and snow, rain or a thunderstorm falls behind the windows and
+  over the lock screen. A flash lights the clouds from within, and the thunder takes its time
+* Snow settles on the windows, the top bar and the dock, a column every six pixels that slides
+  when it gets too steep. A window that is moved in a hurry throws it off, the cursor brushes it
+  away, and what falls lands on the next ledge below. Rain washes it off, and so does time
+* Flakes and drops never enter the picture itself. They are laid over the finished frame on
+  their way to the screen, and the next frame puts back only the few pixels under each of them,
+  so a desktop full of snow costs hardly more than an empty one. After two minutes without
+  input the sky holds its breath
+
+**Fireworks**
+
+* In the last ten seconds of the year a few hundred sparks spell out the countdown and swarm from
+  one digit to the next. At midnight they burst, the year rises out of them, and the sky fills with
+  peonies, rings, willows and crackle for a minute, behind the windows and with a boom for each
+* On the last and the first day of the year a click on the bare sky sends up a rocket. Alt-F does
+  it all year round
 
 **Animation**
 
@@ -97,7 +118,7 @@ latency all become kernel concerns.
 **Memory**
 
 * A second small disk, driven over ATA without interrupts, keeps the settings, the windows with
-  their places and spaces, the drawing, the melody and the weather. A moment after the last input
+  their places and spaces, the drawing, the note, the melody and the weather. A moment after the last input
   the state is written in slices between frames, and the first unlock after a restart brings it
   back: the windows arrive where they were, and the drawing draws itself again
 * Two places take turns, each with a checksum, and the header goes last. Pulling the plug in the
@@ -123,6 +144,9 @@ latency all become kernel concerns.
 * Klang, a grid of tiles that plays itself from left to right. Every row is a note of the scale,
   so anything you tap sounds right. A tile flares up in the moment its note is heard, and the
   melody goes on while the window is tucked away, and waits while the screen is locked
+* Notiz, a page to write on. Every letter drops into its place on a spring, pushes the ones
+  after it along, and falls off the page when it is deleted. A line that starts with a dash
+  becomes something to tick off, and the stroke runs through it word by word
 
 ## Run it
 
@@ -143,7 +167,7 @@ stop. Drag one against the left or right edge to fill that half of the screen, o
 top edge to fill all of it; a pale pane shows where it will land, and dragging it away again
 gives it its old size back. Pull the dotted grip in the bottom right corner to resize a window,
 click one to bring it to the front, close one with the red dot or tuck it away with the amber
-one, and launch apps from the dock by clicking or with the number keys 1 to 7. A tucked away
+one, and launch apps from the dock by clicking or with the number keys 1 to 8. A tucked away
 window comes back from its dock icon.
 
 Close Lumen whenever you like, it comes back the way you left it. Its memory is the file
@@ -181,6 +205,7 @@ all three.
 | Alt-E | Give every window the content size of the focused one |
 | Alt-S | Scatter every window to a random spot on the desktop |
 | Alt-U | Put every window back where the last arrangement found it |
+| Alt-F | Send up three rockets |
 | Alt-T | Mute the sound and bring it back |
 | Alt-Enter, double click on a title bar | Stretch the focused window over the desktop above the dock, and back |
 | Alt-R | Give the focused window its opening size back |
@@ -188,7 +213,7 @@ all three.
 | Alt-H | Send the focused window back to where it opened |
 | Alt-Shift-H | Send every window back to where it opened |
 | Tab, Shift-Tab | Walk the window stack forwards or backwards |
-| 1 to 7 | Launch, raise or bring back a dock app |
+| 1 to 8 | Launch, raise or bring back a dock app. While you write in Notiz, hold Ctrl as well |
 | Click or Space in Uhr | Make the digits hop and spring back, also when a new minute starts |
 | S in Uhr | Hide or show the seconds |
 | C in Uhr | Hide or show the caption under the clock |
@@ -217,12 +242,21 @@ all three.
 | Left, Right, Space in Einstellungen | Change the sky, move a slider, flip a switch |
 | Wheel in Einstellungen | Move the slider under the cursor |
 | Space in Wetter | Bring the next weather |
+| D in Wetter | Let the weather out onto the desktop, or back in |
+| Move the cursor through snow, shake a window | Get rid of the snow |
 | Wheel, Left, Right in Wetter | Turn the wind |
 | Click in Wetter | Send a gust, and in a storm a bolt of lightning |
 | Click, drag in Klang | Switch tiles on or off |
 | Space in Klang | Pause the melody and let it go on |
 | R, C in Klang | Roll a new melody, or clear the grid |
 | Wheel, Left, Right in Klang | Change how fast it plays |
+| Dash and Space at the start of a line in Notiz | Start a list. Enter goes on with it, a second Enter ends it |
+| Click on a circle in Notiz | Tick it off, or bring it back |
+| Shift with an arrow, drag, double click in Notiz | Select letters, or a word |
+| Ctrl-A, Ctrl-C, Ctrl-X, Ctrl-V in Notiz | Select everything, copy, cut, paste |
+| Ctrl-Z, Ctrl-Shift-Z in Notiz | Undo and redo |
+| Ctrl-Backspace in Notiz | Delete a word |
+| Right Option with L, E, N, 5 to 9 on a German keyboard | Write @ € ~ [ ] \| { } |
 | Click in Ball | Throw the ball away from the cursor |
 | Wheel in Ball | Juggle the ball up and down |
 | Space, Up | Make the ball jump |
@@ -259,6 +293,7 @@ all three.
 |:---|:---|
 | `LUMEN_DISPLAY` | QEMU display backend. Defaults to `default,show-cursor=on`. Set to `none` for headless runs. |
 | `LUMEN_AUDIO` | QEMU audio backend. Defaults to `coreaudio` on macOS and to `none` elsewhere. |
+| `LUMEN_CLOCK` | The time Lumen starts at, for example `2026-12-31T23:59:40`. Defaults to `localtime`. |
 | `LUMEN_KEYBOARD` | Set at build time, `de` or `us`. Defaults to the layout macOS is using, and to `us` elsewhere. |
 | `LUMEN_MEMORY` | The file Lumen remembers in. Defaults to `memory.img`. Set to `none` to start fresh every time. |
 | `LUMEN_QEMU_ARGS` | Extra QEMU arguments appended after the defaults, split on whitespace. |
@@ -272,9 +307,10 @@ python3 tools/drive/check.py
 ```
 
 That builds Lumen with the compositor self-test, boots it without a display, and walks
-through every app, the window arrangements, the spaces, the overview, the skies, the sound and
-the lock screen. It leaves a desktop behind, restarts, and compares the two pictures. Then it
-hammers random keys, clicks and throws at another boot, and restarts that one too. It fails on a
+through every app, the window arrangements, the spaces, the overview, the skies, the sound, the
+lock screen, and snow, storm and rain on the desktop. It leaves a desktop behind, restarts, and compares the two pictures. Then it
+hammers random keys, clicks and throws at another boot, and restarts that one too. One boot starts
+shortly before midnight on New Year's Eve. It fails on a
 panic, a stale pixel or a picture that stands still, and prints the seed and the last actions so
 `--seed` can play the same input again. `--shots <folder>` keeps screenshots of the tour.
 
@@ -294,8 +330,11 @@ panic, a stale pixel or a picture that stands still, and prints the seed and the
 | `kernel/src/keepsake.rs` | The memory: when to save, the two places, the checksums |
 | `kernel/src/pack.rs` | Turning state into bytes and back without trusting them |
 | `kernel/src/dawn.rs` | The ember and the iris it opens at boot |
+| `kernel/src/fireworks/` | Rockets, shells, spark writing and the New Year show |
+| `kernel/src/outdoors/` | Snow, rain, lightning and the drifts on windows, top bar and dock |
+| `kernel/src/veil.rs` | What falls over the finished frame, and the way back |
 | `kernel/src/pager.rs` | The dots in the top bar that show the spaces |
-| `kernel/src/sky.rs` | The four skies and which hour gets which |
+| `kernel/src/sky.rs` | The four skies, which hour gets which, and what clouds do to them |
 | `kernel/src/theme.rs` | Settings shared by the whole desktop: accent, tempo, springiness, clock |
 | `kernel/src/controls.rs` | Slider, switch and button tray |
 | `kernel/src/dock.rs` | The dock: magnification, launch physics and tooltips |

@@ -6,7 +6,8 @@ use crate::serial_println;
 
 const SERIAL: &str = "LUMEN-MEMORY";
 const MAGIC: &[u8; 8] = b"LUMENMEM";
-const VERSION: u32 = 1;
+const FIRST_VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const HEADER_BYTES: usize = 28;
 const PLACES: u32 = 2;
 const STEPS_PER_FRAME: usize = 4;
@@ -18,6 +19,7 @@ const MOST_SECTORS: u32 = 16_384;
 
 #[derive(Copy, Clone)]
 struct Header {
+    version: u32,
     sequence: u32,
     length: u32,
     sum: u32,
@@ -27,7 +29,7 @@ impl Header {
     fn write(&self) -> [u8; SECTOR] {
         let mut into = Packer::default();
         into.bytes(MAGIC);
-        for value in [VERSION, self.sequence, self.length, self.sum] {
+        for value in [self.version, self.sequence, self.length, self.sum] {
             into.word(value);
         }
         let mut sector = [0; SECTOR];
@@ -39,8 +41,9 @@ impl Header {
 
     fn read(sector: &[u8]) -> Option<Self> {
         let mut from = Unpacker::new(sector);
-        let known = from.bytes(MAGIC.len())? == MAGIC && from.word()? == VERSION;
-        let header = Self { sequence: from.word()?, length: from.word()?, sum: from.word()? };
+        let known = from.bytes(MAGIC.len())? == MAGIC;
+        let header = Self { version: from.word()?, sequence: from.word()?, length: from.word()?, sum: from.word()? };
+        let known = known && (FIRST_VERSION..=VERSION).contains(&header.version);
         (known && from.word()? == sum_of(&sector[..HEADER_BYTES - 4])).then_some(header)
     }
 }
@@ -62,6 +65,11 @@ struct Writing {
     header: Header,
     step: Step,
     asked: bool,
+}
+
+pub struct Memory {
+    pub content: Vec<u8>,
+    pub counts_apps: bool,
 }
 
 pub struct Keepsake {
@@ -106,7 +114,7 @@ impl Keepsake {
         (sum_of(&content) == header.sum).then_some(content)
     }
 
-    pub fn recall(&mut self) -> Option<Vec<u8>> {
+    pub fn recall(&mut self) -> Option<Memory> {
         let disk = self.disk.as_ref()?;
         let mut found: Vec<(u32, Header)> = (0..PLACES)
             .filter_map(|place| Some((place, Header::read(&disk.read(place * Self::room(disk))?)?)))
@@ -120,7 +128,7 @@ impl Keepsake {
             serial_println!("[keepsake] recalled {} bytes from memory {}", content.len(), header.sequence);
             self.sequence = header.sequence;
             self.last_sum = Some(header.sum);
-            return Some(content);
+            return Some(Memory { content, counts_apps: header.version > FIRST_VERSION });
         }
         serial_println!("[keepsake] the memory is empty");
         None
@@ -142,6 +150,7 @@ impl Keepsake {
             return;
         }
         self.stirred = false;
+        self.waited = 0;
         if let Some(content) = compose() {
             self.begin(content);
         }
@@ -157,7 +166,7 @@ impl Keepsake {
             serial_println!("[keepsake] {} bytes do not fit, keeping the last memory", content.len());
             return;
         }
-        let header = Header { sequence: self.sequence.wrapping_add(1), length: content.len() as u32, sum };
+        let header = Header { version: VERSION, sequence: self.sequence.wrapping_add(1), length: content.len() as u32, sum };
         content.resize(content.len().next_multiple_of(SECTOR), 0);
         self.writing = Some(Writing { content, header, step: Step::Content(0), asked: false });
     }

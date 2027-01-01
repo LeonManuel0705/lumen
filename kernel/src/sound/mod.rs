@@ -57,9 +57,13 @@ static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
 static STIRRED: AtomicU64 = AtomicU64::new(0);
 static BACKLOG: AtomicU64 = AtomicU64::new(0);
 static LAST_CLOSE: AtomicU64 = AtomicU64::new(0);
+static LAST_FLUMP: AtomicU64 = AtomicU64::new(0);
+static OUTSIDE: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static SCREEN_WIDTH: AtomicU32 = AtomicU32::new(1);
 static STAGE_X: AtomicU32 = AtomicU32::new(0);
 static STAGE_LEVEL: AtomicU32 = AtomicU32::new(0);
+
+const FLUMP_TICKS: u64 = 6;
 
 const PLUCK: Tone = Tone {
     pitch: LOWEST,
@@ -199,7 +203,22 @@ pub fn thunder(force: f32) {
 
 pub fn hum(bed: Bed, level: f32) {
     let (pan, stage) = stage();
-    with_synth(|synth| synth.hum(bed, level * stage, pan));
+    let (inside, outside) = (level * stage, outside(bed));
+    let (level, pan) = if outside > inside { (outside, 0.5) } else { (inside, pan) };
+    with_synth(|synth| synth.hum(bed, level, pan));
+}
+
+pub fn hum_outside(rain: f32, wind: f32) {
+    for (bed, level) in [(Bed::Rain, rain), (Bed::Wind, wind)] {
+        let before = OUTSIDE[bed as usize].swap(level.to_bits(), Relaxed);
+        if level > 0.0 || before != 0 {
+            with_synth(|synth| synth.hum(bed, outside(bed), 0.5));
+        }
+    }
+}
+
+fn outside(bed: Bed) -> f32 {
+    OUTSIDE.get(bed as usize).map_or(0.0, |level| f32::from_bits(level.load(Relaxed)) * attention())
 }
 
 pub fn wake() {
@@ -253,6 +272,38 @@ pub fn pour(x: f32, down: bool, delay: f32) {
 pub fn tock(x: f32, level: f32) {
     let pan = pan_at(x);
     play(&[Tone { decay: 0.06, partial: WOOD, partial_level: 0.6, pan, ..pluck(5, level, 0.0) }]);
+}
+
+pub fn rocket(x: f32) {
+    let hiss = Tone { attack: 0.35, decay: 0.3, partial_level: 0.0, rumble: true, pan: pan_at(x), ..PLUCK };
+    play(&[Tone { pitch: 2_200.0, bend_to: 3_800.0, level: 0.13, ..hiss }]);
+}
+
+pub fn burst(x: f32, size: f32) {
+    let pan = pan_at(x);
+    let boom = Tone { attack: 0.002, decay: 0.42, partial_level: 0.0, rumble: true, pan, ..PLUCK };
+    let glitter = |delay: f32| Tone { pan, decay: 0.22, ..pluck(12 + (crate::rng::next() % 8) as i32, 0.045 * size, delay) };
+    play(&[
+        Tone { pitch: 520.0, bend_to: 70.0, level: 0.2 * size, ..boom },
+        glitter(0.05),
+        glitter(0.13),
+        glitter(0.24),
+    ]);
+}
+
+pub fn flump(x: f32, level: f32) {
+    let now = TICKS.load(Relaxed);
+    if now - LAST_FLUMP.load(Relaxed) < FLUMP_TICKS {
+        return;
+    }
+    LAST_FLUMP.store(now, Relaxed);
+    let soft = Tone { attack: 0.02, decay: 0.16, partial_level: 0.0, rumble: true, pan: pan_at(x), ..PLUCK };
+    play(&[Tone { pitch: 420.0, bend_to: 120.0, level, ..soft }]);
+}
+
+pub fn jubilee() {
+    let ring = |degree: i32, delay: f32| Tone { decay: 1.3, partial: 2.0, ..pluck(degree, 0.15, delay) };
+    play(&[ring(0, 0.0), ring(5, 0.0), ring(8, 0.04), ring(10, 0.09), ring(12, 0.15), ring(15, 0.22)]);
 }
 
 pub fn chime(degree: i32) {

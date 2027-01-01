@@ -12,6 +12,12 @@ FAILURES = ("stale pixel", "PANIC", "FAULT", "DIVIDE ERROR", "INVALID OPCODE")
 MOUSE_REACH = 100
 MEMORY_BYTES = 4 * 1024 * 1024
 GERMAN_KEYS = {"y": "z", "z": "y"}
+WRITTEN = {" ": "spc", "\n": "ret", ".": "dot", ",": "comma", "-": "minus", "!": "shift-1", "?": "shift-slash", ":": "shift-semicolon"}
+GERMAN_WRITTEN = {
+    **WRITTEN,
+    "-": "slash", "?": "shift-minus", ":": "shift-dot", "ß": "minus", "ü": "bracket_left", "ö": "semicolon", "ä": "apostrophe",
+    "Ü": "shift-bracket_left", "Ö": "shift-semicolon", "Ä": "shift-apostrophe", "€": "alt_r-e", "@": "alt_r-l",
+}
 
 
 def build(self_test=True):
@@ -64,7 +70,7 @@ class Lumen:
             stdout=self.log,
             stderr=subprocess.STDOUT,
         )
-        self._wait(lambda: os.path.exists(monitor), 10)
+        self.wait_for(lambda: os.path.exists(monitor), 10)
         self.monitor = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.monitor.settimeout(3)
         self.monitor.connect(monitor)
@@ -84,13 +90,13 @@ class Lumen:
         self.log.close()
         shutil.rmtree(self.room)
 
-    def _wait(self, ready, seconds):
+    def wait_for(self, ready, seconds):
         end = time.time() + seconds
         while time.time() < end and self.qemu.poll() is None:
             if ready():
                 return
             time.sleep(0.05)
-        raise RuntimeError("Lumen did not start:\n" + self.serial())
+        raise RuntimeError("Lumen never got there:\n" + self.serial())
 
     def _reply(self):
         data = b""
@@ -115,7 +121,7 @@ class Lumen:
         return [line for line in self.serial().splitlines() if any(mark in line for mark in FAILURES)]
 
     def boot(self):
-        self._wait(lambda: "[shell] awake" in self.serial(), 60)
+        self.wait_for(lambda: "[shell] awake" in self.serial(), 60)
         self.german = "keyboard layout de" in self.serial()
         time.sleep(0.8)
 
@@ -127,6 +133,12 @@ class Lumen:
             name = "-".join(GERMAN_KEYS.get(part, part) for part in name.split("-"))
         self.command(f"sendkey {name} 30")
         time.sleep(rest)
+
+    def write(self, text, pause=0.03):
+        written = GERMAN_WRITTEN if self.german else WRITTEN
+        for letter in text:
+            name = written.get(letter) or (f"shift-{letter.lower()}" if letter.isupper() else letter)
+            self.key(name, rest=pause)
 
     def move(self, x, y, steps=1, pause=0.02, rest=0.3):
         if self.cursor is None:

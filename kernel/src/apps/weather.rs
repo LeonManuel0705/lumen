@@ -6,6 +6,7 @@ use crate::controls;
 use crate::gfx::stroke::{self, Dab};
 use crate::gfx::{shapes, Canvas, Color, Rect, Surface};
 use crate::input::Key;
+use crate::outdoors::Weather;
 use crate::pack::{Packer, Unpacker};
 use crate::sky::Sky;
 use crate::sound::{self, Bed};
@@ -28,10 +29,11 @@ const SPLASH_SECONDS: f32 = 0.26;
 const BOLT_SECONDS: f32 = 0.24;
 const WIND_STEP: f32 = 0.22;
 const GUST: f32 = 5.0;
-const TRAY_WIDTH: i32 = 176;
+const TRAY_WIDTH: i32 = 224;
 const TRAY_HEIGHT: i32 = 38;
 const TRAY_BOTTOM: i32 = 14;
 const PITCH: i32 = 38;
+const DOOR_GAP: i32 = 10;
 const TONE_SECONDS: f32 = 0.9;
 const TRAY_SPILL: i32 = 4;
 const SWELL_STEPS: f32 = 64.0;
@@ -47,17 +49,13 @@ const RAIN_LEVEL: f32 = 0.24;
 const WIND_LEVEL: f32 = 0.22;
 const DRIP_SHARE: f32 = 0.05;
 const DRIPS: (i32, f32) = (13, 9.0);
+const DIVIDER: Color = Color::rgba(20, 50, 90, 50);
 const RAIN: Color = Color::rgba(222, 238, 255, 170);
 
-#[derive(Copy, Clone, PartialEq, Eq)]
-enum Weather {
-    Sun,
-    Rain,
-    Snow,
-    Storm,
-}
-
-const KINDS: [Weather; 4] = [Weather::Sun, Weather::Rain, Weather::Snow, Weather::Storm];
+const KINDS: [Weather; 4] = Weather::ALL;
+const DOOR: usize = KINDS.len();
+const BUTTONS: usize = KINDS.len() + 1;
+const DOOR_KEY: Key = Key::Char('d');
 
 struct Mood {
     sun: f32,
@@ -68,9 +66,9 @@ struct Mood {
     wind: f32,
 }
 
-impl Weather {
-    fn mood(self) -> Mood {
-        match self {
+impl Mood {
+    fn of(weather: Weather) -> Self {
+        match weather {
             Weather::Sun => Mood { sun: 1.0, cover: 0.25, rain: 0.0, snow: 0.0, gloom: 0.0, wind: 0.12 },
             Weather::Rain => Mood { sun: 0.0, cover: 1.0, rain: 0.6, snow: 0.0, gloom: 0.55, wind: 0.25 },
             Weather::Snow => Mood { sun: 0.0, cover: 0.9, rain: 0.0, snow: 1.0, gloom: 0.22, wind: 0.1 },
@@ -102,7 +100,7 @@ struct Column {
 
 struct TrayArt {
     pixels: Surface,
-    look: Option<(usize, Color, [i32; KINDS.len()])>,
+    look: Option<(usize, bool, Color, [i32; BUTTONS])>,
 }
 
 struct Bolt {
@@ -133,7 +131,8 @@ pub struct WeatherApp {
     bolt: Option<Bolt>,
     flash: f32,
     until_bolt: f32,
-    buttons: [Spring; KINDS.len()],
+    buttons: [Spring; BUTTONS],
+    door_is_held: bool,
     sky: Sky,
     tone: (Color, Color),
     old_tone: (Color, Color),
@@ -158,7 +157,7 @@ impl WeatherApp {
     pub fn new(width: usize, height: usize) -> Self {
         const HOVER: Spring = Spring::new(0.0, 420.0, 22.0);
         let slow = |v: f32| Spring::new(v, 26.0, 9.0);
-        let mood = Weather::Sun.mood();
+        let mood = Mood::of(Weather::Sun);
         let sky = theme::current_sky();
         let mut toning = Tween::new(TONE_SECONDS, 0.0);
         toning.finish();
@@ -186,7 +185,8 @@ impl WeatherApp {
             bolt: None,
             flash: 0.0,
             until_bolt: 1.2,
-            buttons: [HOVER; KINDS.len()],
+            buttons: [HOVER; BUTTONS],
+            door_is_held: false,
             sky,
             tone: tone_of(sky),
             old_tone: tone_of(sky),
@@ -223,7 +223,8 @@ impl WeatherApp {
 
     fn button_at(&self, i: usize) -> (i32, i32) {
         let tray = self.tray();
-        (tray.x0 + 31 + i as i32 * PITCH, (tray.y0 + tray.y1) / 2)
+        let gap = if i == DOOR { DOOR_GAP } else { 0 };
+        (tray.x0 + 31 + i as i32 * PITCH + gap, (tray.y0 + tray.y1) / 2)
     }
 
     fn button_under(&self, (px, py): (f32, f32)) -> Option<usize> {
@@ -231,7 +232,7 @@ impl WeatherApp {
         if py < tray.y0 as f32 || py >= tray.y1 as f32 {
             return None;
         }
-        (0..KINDS.len()).find(|i| (px - self.button_at(*i).0 as f32).abs() < PITCH as f32 * 0.5)
+        (0..BUTTONS).find(|i| (px - self.button_at(*i).0 as f32).abs() < PITCH as f32 * 0.5)
     }
 
     fn hill(&self, share: f32) -> f32 {
@@ -258,7 +259,17 @@ impl WeatherApp {
         self.kind = kind;
         self.buttons[kind].nudge(-12.0);
         self.until_bolt = 0.9;
-        self.wind.set_target(KINDS[kind].mood().wind);
+        self.wind.set_target(Mood::of(KINDS[kind]).wind);
+        if theme::weather().is_some() {
+            theme::set_weather(Some(KINDS[kind]));
+        }
+    }
+
+    fn open_door(&mut self) {
+        let outside = theme::weather().is_none();
+        theme::set_weather(outside.then_some(KINDS[self.kind]));
+        self.buttons[DOOR].nudge(-12.0);
+        sound::sweep(if outside { 5 } else { 9 }, if outside { 9 } else { 5 });
     }
 
     fn strike(&mut self, x: f32) {
@@ -287,6 +298,7 @@ impl WeatherApp {
         let pressed = |key| input.keys.pressed(key);
         if input.clicked {
             match self.button_under(input.cursor) {
+                Some(DOOR) => self.open_door(),
                 Some(kind) => self.choose(kind),
                 None => {
                     self.wind.nudge(if input.cursor.0 < self.width * 0.5 { -GUST } else { GUST });
@@ -295,6 +307,13 @@ impl WeatherApp {
                     }
                 }
             }
+        }
+        self.door_is_held &= input.focused;
+        for event in input.keys.iter().filter(|event| event.key == DOOR_KEY) {
+            if event.pressed && !self.door_is_held {
+                self.open_door();
+            }
+            self.door_is_held = event.pressed;
         }
         if pressed(Key::Space) {
             self.choose((self.kind + 1) % KINDS.len());
@@ -306,7 +325,7 @@ impl WeatherApp {
     }
 
     fn advance_mood(&mut self, dt: f32) {
-        let mood = KINDS[self.kind].mood();
+        let mood = Mood::of(KINDS[self.kind]);
         let pairs = [
             (&mut self.sun, mood.sun),
             (&mut self.cover, mood.cover),
@@ -510,7 +529,7 @@ impl WeatherApp {
     fn draw_buttons(&self, surface: &mut Surface) {
         let mut art = self.tray_art.borrow_mut();
         let swells = core::array::from_fn(|i| (self.buttons[i].current.clamp(-0.8, 1.5) * SWELL_STEPS) as i32);
-        let look = Some((self.kind, theme::accent(), swells));
+        let look = Some((self.kind, theme::weather().is_some(), theme::accent(), swells));
         let tray = self.tray();
         let (left, top) = (tray.x0 - TRAY_SPILL, tray.y0 - TRAY_SPILL);
         if art.look != look {
@@ -522,13 +541,16 @@ impl WeatherApp {
         art.pixels.blit(surface, left, top, 255);
     }
 
-    fn paint_buttons(&self, surface: &mut Surface, (left, top): (i32, i32), swells: [i32; KINDS.len()]) {
+    fn paint_buttons(&self, surface: &mut Surface, (left, top): (i32, i32), swells: [i32; BUTTONS]) {
         controls::draw_tray(surface, self.tray().translate(-left, -top));
+        let (door, middle) = self.button_at(DOOR);
+        let divider = door - (PITCH + DOOR_GAP) / 2;
+        shapes::fill_rect(surface, divider - left, middle - 9 - top, 1, 18, DIVIDER);
         for (i, swell) in swells.iter().enumerate() {
             let (x, y) = self.button_at(i);
             let (x, y) = (x - left, y - top);
             let swell = 1.0 + 0.2 * *swell as f32 / SWELL_STEPS;
-            if i == self.kind {
+            if i == self.kind || (i == DOOR && theme::weather().is_some()) {
                 shapes::fill_circle(surface, x, y, (15.0 * swell) as i32, theme::accent().with_alpha(150));
             }
             let at = |dx: f32, dy: f32| (x as f32 + dx * swell, y as f32 + dy * swell);
@@ -542,6 +564,19 @@ impl WeatherApp {
                     |s, px, py, c| s.blend_pixel(px, py, c),
                 );
             };
+            if i == DOOR {
+                for (from, to) in [
+                    ((-7.5, -5.5), (7.5, -5.5)),
+                    ((7.5, -5.5), (7.5, 3.5)),
+                    ((7.5, 3.5), (-7.5, 3.5)),
+                    ((-7.5, 3.5), (-7.5, -5.5)),
+                    ((0.0, 3.5), (0.0, 7.0)),
+                    ((-3.5, 7.0), (3.5, 7.0)),
+                ] {
+                    line(from, to, 0.9);
+                }
+                continue;
+            }
             match KINDS[i] {
                 Weather::Sun => {
                     line((0.0, 0.0), (0.0, 0.0), 3.6);

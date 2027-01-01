@@ -1,6 +1,7 @@
 pub mod ball;
 pub mod clock;
 pub mod colours;
+pub mod notes;
 pub mod settings;
 pub mod sketch;
 pub mod tones;
@@ -21,6 +22,7 @@ pub enum AppKind {
     Settings,
     Weather,
     Tones,
+    Notes,
 }
 
 pub struct AppInput<'a> {
@@ -28,6 +30,7 @@ pub struct AppInput<'a> {
     pub clicked: bool,
     pub held: bool,
     pub hovering: bool,
+    pub focused: bool,
     pub wheel: i32,
     pub keys: &'a KeyBatch,
 }
@@ -38,6 +41,7 @@ impl AppInput<'_> {
         clicked: false,
         held: false,
         hovering: false,
+        focused: false,
         wheel: 0,
         keys: &KeyBatch::EMPTY,
     };
@@ -46,6 +50,10 @@ impl AppInput<'_> {
 pub trait App {
     fn title(&self) -> &'static str;
     fn update(&mut self, dt: f32, input: &AppInput<'_>);
+
+    fn takes_text(&self) -> bool {
+        false
+    }
 
     fn painted(&mut self) -> Option<Rect>;
 
@@ -70,6 +78,7 @@ impl AppKind {
             AppKind::Settings => 4,
             AppKind::Weather => 5,
             AppKind::Tones => 6,
+            AppKind::Notes => 7,
         }
     }
 
@@ -82,6 +91,7 @@ impl AppKind {
             AppKind::Settings => (420, 312),
             AppKind::Weather => (430, 280),
             AppKind::Tones => (440, 284),
+            AppKind::Notes => (400, 320),
         }
     }
 
@@ -94,6 +104,7 @@ impl AppKind {
             AppKind::Settings => (370, 262),
             AppKind::Weather => (300, 200),
             AppKind::Tones => (300, 210),
+            AppKind::Notes => (240, 150),
         }
     }
 
@@ -106,6 +117,7 @@ impl AppKind {
             AppKind::Settings => Box::new(settings::SettingsApp::new(width, height)),
             AppKind::Weather => Box::new(weather::WeatherApp::new(width, height)),
             AppKind::Tones => Box::new(tones::TonesApp::new(width, height)),
+            AppKind::Notes => Box::new(notes::NotesApp::new(width, height)),
         }
     }
 }

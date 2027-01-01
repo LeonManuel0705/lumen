@@ -8,7 +8,7 @@ pub struct Plate {
     pub indicator: Color,
 }
 
-pub const PLATES: [Plate; 7] = [
+pub const PLATES: [Plate; 8] = [
     Plate { top: Color::rgb(255, 209, 116), bottom: Color::rgb(243, 152, 52), rim: Color::rgba(168, 96, 24, 165), indicator: Color::rgb(255, 186, 92) },
     Plate { top: Color::rgb(104, 158, 240), bottom: Color::rgb(48, 88, 188), rim: Color::rgba(28, 52, 124, 165), indicator: Color::rgb(96, 158, 236) },
     Plate { top: Color::rgb(250, 244, 232), bottom: Color::rgb(226, 214, 194), rim: Color::rgba(156, 142, 120, 165), indicator: Color::rgb(214, 196, 166) },
@@ -16,6 +16,7 @@ pub const PLATES: [Plate; 7] = [
     Plate { top: Color::rgb(214, 224, 238), bottom: Color::rgb(168, 186, 210), rim: Color::rgba(116, 134, 162, 165), indicator: Color::rgb(176, 196, 224) },
     Plate { top: Color::rgb(150, 212, 248), bottom: Color::rgb(74, 158, 226), rim: Color::rgba(36, 104, 168, 165), indicator: Color::rgb(96, 180, 240) },
     Plate { top: Color::rgb(168, 134, 240), bottom: Color::rgb(104, 72, 196), rim: Color::rgba(66, 40, 138, 165), indicator: Color::rgb(160, 130, 238) },
+    Plate { top: Color::rgb(134, 220, 184), bottom: Color::rgb(56, 164, 132), rim: Color::rgba(24, 104, 82, 165), indicator: Color::rgb(92, 200, 160) },
 ];
 
 struct Cell {
@@ -86,7 +87,8 @@ pub fn draw_slot<C: Canvas>(fb: &mut C, slot: usize, x: i32, y: i32, w: i32, h: 
         3 => sketch(fb, &cell, e),
         4 => settings(fb, &cell, e),
         5 => weather(fb, &cell, e),
-        _ => tones(fb, &cell, e),
+        6 => tones(fb, &cell, e),
+        _ => notes(fb, &cell, e),
     }
 }
 
@@ -179,6 +181,15 @@ fn tones<C: Canvas>(fb: &mut C, c: &Cell, e: f32) {
             c.bar(fb, x, y, side, side, 2.0, color);
         }
     }
+}
+
+fn notes<C: Canvas>(fb: &mut C, c: &Cell, e: f32) {
+    c.bar(fb, 12.0, 11.0, 28.0, 32.0, 5.0, Color::rgba(18, 88, 70, 60));
+    c.bar(fb, 12.0, 9.5, 28.0, 32.0, 5.0, WHITE.with_alpha(250));
+    for (line, width) in [(0, 18.0), (1, 14.0), (2, 9.0 + 6.0 * e)] {
+        c.bar(fb, 17.0, 16.0 + line as f32 * 7.0, width, 2.6, 1.3, Color::rgba(56, 150, 122, 150));
+    }
+    c.bar(fb, 28.0 + 6.0 * e, 26.5, 2.4, 9.0, 1.2, AMBER);
 }
 
 fn weather<C: Canvas>(fb: &mut C, c: &Cell, e: f32) {

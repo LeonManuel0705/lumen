@@ -5,8 +5,10 @@ use crate::anim::{easing, Spring, Tween};
 use crate::apps::{App, AppKind};
 use crate::display::{self, Frame};
 use crate::gfx::{font_data, shapes, text, Canvas, Color, Rect, Surface};
+use crate::outdoors::{Clump, Drift, Touch};
 use crate::pack::{Packer, Unpacker};
 use crate::sound;
+use crate::veil::Cover;
 
 use super::genie::{Flow, Genie};
 use super::glide::Glide;
@@ -30,6 +32,12 @@ const VIEW_MARGIN: f32 = 8.0;
 const SCALE_SPILL: i32 = 2;
 const FAINTEST: u8 = 4;
 const TINT_STEPS: f32 = 4.0;
+const HIDES_FROM: u8 = 120;
+const SHAKING: f32 = 420.0;
+const SHAKEN_CLEAN: f32 = 3200.0;
+const SNOW_LAG: f32 = 0.35;
+const HEARD: i32 = 60;
+const LEAP: f32 = 400.0;
 const DOT_REST: Color = Color::rgba(255, 255, 255, 150);
 const DOT_CLOSE: Color = Color::rgb(255, 120, 130);
 const DOT_MINIMIZE: Color = Color::rgb(255, 190, 90);
@@ -73,6 +81,9 @@ pub struct Window {
     shown: Rect,
     last_ink: Rect,
     first_frame: bool,
+    snow: Drift,
+    snow_damage: Rect,
+    was_at: Option<(f32, f32)>,
 }
 
 impl Window {
@@ -112,6 +123,9 @@ impl Window {
             shown: Rect::EMPTY,
             last_ink: Rect::EMPTY,
             first_frame: true,
+            snow: Drift::new(width, CORNER),
+            snow_damage: Rect::EMPTY,
+            was_at: None,
         }
     }
 
@@ -523,6 +537,85 @@ impl Window {
         poured
     }
 
+    pub fn cover(&self) -> Option<Cover> {
+        if self.minimized || self.genie.is_some() || self.presentation().1 < HIDES_FROM {
+            return None;
+        }
+        let (x, y, w, h) = self.frame_rect();
+        Some(Cover { area: Rect::from_size(x, y, w, h), corner: (CORNER as f32 * self.scale()) as i32 })
+    }
+
+    pub fn roof(&self) -> Option<Rect> {
+        if !self.is_interactive() || self.cell.is_some() {
+            return None;
+        }
+        let (x, y, w, h) = self.frame_rect();
+        Some(Rect::from_size(x, y, w, h))
+    }
+
+    pub fn catch(&mut self, roof: Rect, x: f32, span: (f32, f32), amount: i32) -> Touch {
+        self.snow.catch(roof, x, span, amount)
+    }
+
+    pub fn sweep(&mut self, roof: Rect, at: (f32, f32), velocity: (f32, f32), toss: impl FnMut(Clump)) -> bool {
+        self.snow.sweep(roof, at, velocity, toss) || self.frame_contains(at)
+    }
+
+    pub fn thaw(&mut self, thaw: i32) {
+        if self.snow.is_bare() {
+            return;
+        }
+        self.snow.settle(thaw);
+        let stale = self.snow.show();
+        self.claim_snow(stale);
+    }
+
+    fn claim_snow(&mut self, stale: Rect) {
+        let (x, y, w, _) = self.frame_rect();
+        if stale.is_empty() || self.width == 0 {
+            return;
+        }
+        let across = |lx: i32| lx * w / self.width;
+        let part = Rect::new(x + across(stale.x0) - SCALE_SPILL, y + stale.y0, x + across(stale.x1) + SCALE_SPILL, y + stale.y1);
+        self.snow_damage = self.snow_damage.union(&part);
+    }
+
+    pub fn shake(&mut self, dt: f32, mut toss: impl FnMut(Clump)) {
+        let [dx, dy, ..] = self.glide.offset();
+        let at = (self.x + dx, self.y + dy);
+        self.snow.fit(self.visual()[2] as i32, |lx, depth| {
+            toss(Clump::new((at.0 + lx as f32, at.1 - depth as f32 * 0.5), (0.0, 0.0), depth));
+        });
+        let before = self.was_at.replace(at).unwrap_or(at);
+        let leapt = (at.0 - before.0).abs() + (at.1 - before.1).abs() > LEAP;
+        if self.snow.is_bare() || self.away || leapt {
+            return;
+        }
+        let velocity = ((at.0 - before.0) / dt, (at.1 - before.1) / dt);
+        let speed = velocity.0.abs() + velocity.1.abs();
+        let chance = if self.is_leaving() || self.genie.is_some() || self.minimized {
+            1.0
+        } else if speed > SHAKING {
+            (speed - SHAKING) / SHAKEN_CLEAN
+        } else {
+            return;
+        };
+        let mut fallen = 0;
+        self.snow.shed(chance, |lx, depth| {
+            fallen += depth;
+            toss(Clump::new((at.0 + lx as f32, at.1 - depth as f32 * 0.5), (velocity.0 * SNOW_LAG, velocity.1 * SNOW_LAG), depth));
+        });
+        if fallen > HEARD {
+            sound::flump(self.center_x(), (fallen as f32 / 2200.0).clamp(0.05, 0.22));
+        }
+        let stale = self.snow.show();
+        self.claim_snow(stale);
+    }
+
+    pub fn take_snow_damage(&mut self) -> Rect {
+        core::mem::replace(&mut self.snow_damage, Rect::EMPTY)
+    }
+
     fn is_open_done(&self) -> bool {
         self.open.t() >= 1.0
     }
@@ -628,6 +721,7 @@ impl Window {
         shapes::drop_shadow(frame, x, y, w, h, radius, opacity);
         frame.glass_fill(x, y, w, h, radius, self.glass_tint(), opacity);
         self.draw_face(frame, (x, y, w, h), scale, opacity);
+        self.snow.draw(frame, (x, y, w), opacity);
     }
 
     pub fn draw_pouring(&self, frame: &mut Frame, from_y: i32) {

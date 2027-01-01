@@ -21,6 +21,9 @@ pub enum Key {
     Backspace,
     Escape,
     Tab,
+    Delete,
+    Home,
+    End,
     Left,
     Right,
     Up,
@@ -31,7 +34,6 @@ pub enum Key {
 #[derive(Copy, Clone)]
 pub struct KeyEvent {
     pub key: Key,
-    #[allow(dead_code)]
     pub text: Option<char>,
     pub pressed: bool,
     pub mods: Mods,
@@ -77,6 +79,8 @@ impl KeyBatch {
 struct State {
     kbd: Keyboard<AnyLayout, ScancodeSet1>,
     german: bool,
+    left_alt: bool,
+    right_alt: bool,
     mods: Mods,
     queue: [KeyEvent; QUEUE],
     head: usize,
@@ -90,6 +94,8 @@ static STATE: Lazy<Mutex<State>> = Lazy::new(|| {
     Mutex::new(State {
         kbd: Keyboard::new(ScancodeSet1::new(), layout, HandleControl::Ignore),
         german,
+        left_alt: false,
+        right_alt: false,
         mods: Mods::default(),
         queue: [KeyEvent::NONE; QUEUE],
         head: 0,
@@ -114,16 +120,25 @@ pub fn process_byte(scancode: u8) {
     match code {
         KeyCode::LShift | KeyCode::RShift => s.mods.shift = pressed,
         KeyCode::LControl | KeyCode::RControl => s.mods.ctrl = pressed,
-        KeyCode::LAlt | KeyCode::RAltGr => s.mods.alt = pressed,
+        KeyCode::LAlt => s.left_alt = pressed,
+        KeyCode::RAltGr => s.right_alt = pressed,
         _ => {}
     }
+    s.mods.alt = s.left_alt || s.right_alt;
 
-    let text = match s.kbd.process_keyevent(event) {
-        Some(DecodedKey::Unicode(c)) if !c.is_control() => Some(c),
-        _ => None,
+    let (code, written) = match s.kbd.process_keyevent(event) {
+        Some(DecodedKey::Unicode(c)) if !c.is_control() => (code, Some(c)),
+        Some(DecodedKey::RawKey(meant)) => (meant, None),
+        _ => (code, None),
     };
-
     let mods = s.mods;
+    let text = if mods.ctrl || s.left_alt || !pressed {
+        None
+    } else if s.right_alt {
+        third_letter(code, mods.shift).filter(|_| s.german)
+    } else {
+        written
+    };
     s.push(KeyEvent { key: key_from_code(code), text, pressed, mods });
 }
 
@@ -157,6 +172,21 @@ pub fn take_events() -> KeyBatch {
     })
 }
 
+fn third_letter(code: KeyCode, shift: bool) -> Option<char> {
+    Some(match (code, shift) {
+        (KeyCode::L | KeyCode::Q, false) => '@',
+        (KeyCode::E, false) => '€',
+        (KeyCode::N, false) => '~',
+        (KeyCode::Key5, false) => '[',
+        (KeyCode::Key6, false) => ']',
+        (KeyCode::Key7, false) => '|',
+        (KeyCode::Key7, true) => '\\',
+        (KeyCode::Key8, false) => '{',
+        (KeyCode::Key9, false) => '}',
+        _ => return None,
+    })
+}
+
 fn german_key(code: KeyCode) -> KeyCode {
     match code {
         KeyCode::Y => KeyCode::Z,
@@ -171,6 +201,9 @@ fn key_from_code(code: KeyCode) -> Key {
         Escape => Key::Escape,
         Backspace => Key::Backspace,
         Tab => Key::Tab,
+        Delete => Key::Delete,
+        Home => Key::Home,
+        End => Key::End,
         Return | NumpadEnter => Key::Enter,
         Spacebar => Key::Space,
         ArrowLeft => Key::Left,

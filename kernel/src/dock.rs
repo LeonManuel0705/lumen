@@ -1,11 +1,14 @@
+use alloc::vec::Vec;
+
 use crate::anim::{easing, Spring, Tween};
 use crate::apps::AppKind;
 use crate::display::Frame;
 use crate::gfx::color::mul255;
 use crate::gfx::{font_data, icons, shapes, text, Canvas, Color, Damage, Rect};
+use crate::veil::Cover;
 use crate::widgets;
 
-pub const SLOTS: usize = 7;
+pub const SLOTS: usize = 8;
 const ICON: f32 = 52.0;
 const PITCH: f32 = 92.0;
 const PANEL_W: i32 = PAD * 2 + ICON as i32 + PITCH as i32 * (SLOTS as i32 - 1);
@@ -26,6 +29,8 @@ const GRAVITY: f32 = 2600.0;
 const TIP_DWELL: f32 = 0.26;
 const TILE_INSET: f32 = 9.0;
 const SWALLOW_KICK: f32 = 15.0;
+const TIP_CORNER: i32 = 14;
+const HIDES_FROM: u8 = 120;
 
 const APPS: [AppKind; SLOTS] = [
     AppKind::Ball,
@@ -35,6 +40,7 @@ const APPS: [AppKind; SLOTS] = [
     AppKind::Settings,
     AppKind::Weather,
     AppKind::Tones,
+    AppKind::Notes,
 ];
 
 const LABELS: [&str; SLOTS] = [
@@ -45,6 +51,7 @@ const LABELS: [&str; SLOTS] = [
     "Einstellungen",
     "Wetter",
     "Klang",
+    "Notiz",
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -287,6 +294,28 @@ impl Dock {
 
     pub fn panel_top(&self) -> i32 {
         self.panel.y0
+    }
+
+    pub fn panel(&self) -> (Rect, i32) {
+        (self.panel, PANEL_R)
+    }
+
+    pub fn panel_shown(&self) -> (i32, u8) {
+        (self.panel_vis.y, self.panel_vis.alpha)
+    }
+
+    pub fn covers_into(&self, into: &mut Vec<Cover>) {
+        if self.panel_vis.alpha < HIDES_FROM {
+            return;
+        }
+        let top = self.panel_vis.y;
+        into.push(Cover { area: Rect::from_size(self.panel.x0, top, PANEL_W, PANEL_H), corner: PANEL_R });
+        for v in self.slots.iter().map(|slot| slot.vis).filter(|v| v.live && v.y < top) {
+            into.push(Cover { area: Rect::from_size(v.x, v.y, v.w, v.h), corner: v.w * 3 / 10 });
+        }
+        if self.tip_vis.alpha > 0 {
+            into.push(Cover { area: Self::tip_bounds(&self.tip_vis), corner: TIP_CORNER });
+        }
     }
 
     pub fn swallow(&mut self, slot: usize) {

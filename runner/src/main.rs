@@ -55,6 +55,7 @@ fn main() {
 
     println!("\x1b[35m[lumen]\x1b[0m booting in QEMU...");
     let display = std::env::var("LUMEN_DISPLAY").unwrap_or_else(|_| "default,show-cursor=on".into());
+    let clock = std::env::var("LUMEN_CLOCK").unwrap_or_else(|_| "localtime".into());
     let extra = std::env::var("LUMEN_QEMU_ARGS").unwrap_or_default();
     let mut qemu = Command::new("qemu-system-x86_64");
     qemu.args([
@@ -67,7 +68,7 @@ fn main() {
         "-display",
         &display,
         "-rtc",
-        "base=localtime",
+        &format!("base={clock}"),
         "-no-reboot",
         "-nic",
         "none",

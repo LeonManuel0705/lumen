@@ -14,6 +14,8 @@ const SPECS: &[Spec] = &[
     Spec { name: "ui", px: 20.0, first: 32, last: 255 },
 ];
 
+const EURO_CODE: u32 = 0x80;
+
 fn main() {
     let root = workspace_root();
     let ttf = std::fs::read(root.join("tools/fontgen/assets/SpaceGrotesk-Medium.ttf"))
@@ -42,7 +44,7 @@ fn generate(font: &fontdue::Font, spec: &Spec, root: &Path) -> String {
     let mut digit_advance: i16 = 0;
 
     for cp in spec.first..=spec.last {
-        let c = char::from_u32(cp).unwrap();
+        let c = if cp == EURO_CODE { '€' } else { char::from_u32(cp).unwrap() };
         if c.is_control() {
             writeln!(
                 metas,
