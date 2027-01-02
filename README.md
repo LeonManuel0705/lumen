@@ -251,7 +251,7 @@ all three.
 | R, C in Klang | Roll a new melody, or clear the grid |
 | Wheel, Left, Right in Klang | Change how fast it plays |
 | Dash and Space at the start of a line in Notiz | Start a list. Enter goes on with it, a second Enter ends it |
-| Click on a circle in Notiz | Tick it off, or bring it back |
+| Click on a circle, Ctrl-Enter in Notiz | Tick it off, or bring it back. The keys take the line you are writing in |
 | Shift with an arrow, drag, double click in Notiz | Select letters, or a word |
 | Ctrl-A, Ctrl-C, Ctrl-X, Ctrl-V in Notiz | Select everything, copy, cut, paste |
 | Ctrl-Z, Ctrl-Shift-Z in Notiz | Undo and redo |

@@ -61,6 +61,7 @@ pub struct NotesApp {
     calm: f32,
     wished_x: Option<i32>,
     selecting: bool,
+    enter_is_held: bool,
     last_click: (usize, f32),
     selected: Range<usize>,
     accent: Color,
@@ -88,6 +89,7 @@ impl NotesApp {
             calm: 0.0,
             wished_x: None,
             selecting: false,
+            enter_is_held: false,
             last_click: (0, DOUBLE_CLICK_SECONDS),
             selected: 0..0,
             accent: theme::accent(),
@@ -283,6 +285,13 @@ impl NotesApp {
         }
     }
 
+    fn tick_off(&mut self, item: usize) {
+        if !self.enter_is_held {
+            self.toggle(item);
+            self.after_moving();
+        }
+    }
+
     fn write(&mut self, letter: char) {
         let edit = self.page.type_letter(letter);
         if self.after_edit(edit) {
@@ -309,7 +318,10 @@ impl NotesApp {
             Key::Char('z') if ctrl && shift => self.page.redo(),
             Key::Char('z') if ctrl => self.page.undo(),
             Key::Char('y') if ctrl => self.page.redo(),
-            Key::Enter => self.page.break_line(),
+            Key::Enter => match self.page.current_item().filter(|_| ctrl) {
+                Some(item) => return self.tick_off(item),
+                None => self.page.break_line(),
+            },
             Key::Backspace => self.page.erase_back(ctrl || event.mods.alt),
             Key::Delete => self.page.erase_forward(),
             Key::Left => return self.step_letter(true, shift),
@@ -500,8 +512,14 @@ impl App for NotesApp {
     fn update(&mut self, dt: f32, input: &AppInput<'_>) {
         self.last_click.1 += dt / theme::tempo();
         self.handle_pointer(input);
-        for event in input.keys.iter().filter(|event| event.pressed) {
-            self.handle_key(event);
+        self.enter_is_held &= input.focused;
+        for event in input.keys.iter() {
+            if event.pressed {
+                self.handle_key(event);
+            }
+            if event.key == Key::Enter {
+                self.enter_is_held = event.pressed;
+            }
         }
         self.animate(dt, input);
     }

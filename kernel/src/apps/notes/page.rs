@@ -107,9 +107,12 @@ impl Page {
         matches!(self.letters.get(start), Some(&OPEN | &DONE)) && self.letters.get(start + 1) == Some(&' ')
     }
 
+    pub fn current_item(&self) -> Option<usize> {
+        Some(self.line_start(self.caret)).filter(|start| self.is_item(*start))
+    }
+
     fn after_mark(&self) -> bool {
-        let start = self.line_start(self.caret);
-        self.is_item(start) && self.caret == start + MARK_LENGTH
+        self.current_item().is_some_and(|start| self.caret == start + MARK_LENGTH)
     }
 
     fn apply(&mut self, at: usize, removed: usize, inserted: &[char]) -> Edit {

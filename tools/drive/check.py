@@ -17,7 +17,7 @@ CHORDS = (
     + [f"alt-shift-{key}" for key in ("b", "c", "h", "m", "r", "v", "ret")]
     + ["ctrl-w", "ctrl-m", "ctrl-shift-m", "ctrl-alt-m", "ctrl-alt-w", "ctrl-shift-w", "ctrl-l", "tab", "shift-tab", "esc"]
     + ["ctrl-left", "ctrl-right", "alt-spc", "alt-tab"] + [f"{mods}-{space}" for mods in ("alt", "alt-shift") for space in "123"]
-    + [f"ctrl-{app}" for app in APPS] + [f"ctrl-{key}" for key in ("a", "c", "v", "x", "z", "backspace")]
+    + [f"ctrl-{app}" for app in APPS] + [f"ctrl-{key}" for key in ("a", "c", "v", "x", "z", "backspace", "ret")]
     + ["delete", "home", "end", "shift-up", "shift-down", "shift-left", "shift-right", "shift-home", "ret", "backspace"]
 )
 LETTERS = list("abcdefghijklmnopqrstuvwxyz") + ["spc", "ret", "slash", "minus", *ARROWS]
